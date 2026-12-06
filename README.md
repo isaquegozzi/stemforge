@@ -9,6 +9,10 @@
 
 > The free, offline, zero-friction alternative to **Moises.ai + Chordify** — built in Rust with **zero Python**, **zero `ffmpeg`**, **zero cloud uploads**, and **zero monthly subscriptions**.
 
+<p align="center">
+  <img src="docs/assets/stemforge-desktop.png" alt="StemForge Desktop Workstation — 4-stem Canvas waveforms, stem-aware slash-chord timeline, 60fps stereo peak meters, A–B loop, and pitch/tempo practice bar" width="100%" />
+</p>
+
 ---
 
 ## Why StemForge?

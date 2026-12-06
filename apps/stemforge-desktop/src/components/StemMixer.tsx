@@ -220,7 +220,7 @@ export function StemMixer({
                   step={0.01}
                   value={st.gain}
                   disabled={disabled}
-                  style={{ accentColor: meta.color }}
+                  style={{ accentColor: meta.glow }}
                   title={`${meta.label}: ${formatGainPct(st.gain)} (double-click to reset to 100%)`}
                   onChange={(e) =>
                     onStemChange(meta.kind, {
