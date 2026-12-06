@@ -19,8 +19,12 @@ use stemforge_core::{ChordEvent, ChordQuality, PitchClass, StemKind};
 use tauri::State;
 use tauri::ipc::{Channel, InvokeResponseBody};
 
-/// ~60 Hz binary telemetry frame interval (16 ms).
-const TELEMETRY_POLL_INTERVAL: Duration = Duration::from_millis(16);
+/// ~60 Hz binary telemetry frame interval while active playback or meter decay runs (16 ms).
+const TELEMETRY_ACTIVE_INTERVAL: Duration = Duration::from_millis(16);
+/// Low-overhead off-RT resource drain interval when paused and completely silent (64 ms).
+const TELEMETRY_IDLE_INTERVAL: Duration = Duration::from_millis(64);
+/// Minimum peak amplitude considered visually non-zero for live stereo meters.
+const METER_ACTIVE_EPSILON: f32 = 1e-4;
 
 type TelemetryChannelSlot = Arc<Mutex<Option<Channel<InvokeResponseBody>>>>;
 
@@ -207,21 +211,65 @@ fn spawn_telemetry_thread(
     match thread::Builder::new()
         .name("stemforge-telemetry".to_owned())
         .spawn(move || {
+            let mut last_channel_id: Option<u32> = None;
+            let mut last_state: Option<(u64, usize, bool, u64)> = None;
+            let mut last_had_signal = false;
+
             while !stop.load(Ordering::Relaxed) {
                 let snapshot = backend.poll_and_drain_telemetry();
                 let subscribed = telemetry_slot.lock().ok().and_then(|guard| guard.clone());
+                let has_signal = snapshot.master_peaks[0] > METER_ACTIVE_EPSILON
+                    || snapshot.master_peaks[1] > METER_ACTIVE_EPSILON
+                    || snapshot
+                        .stem_peaks
+                        .iter()
+                        .any(|p| p[0] > METER_ACTIVE_EPSILON || p[1] > METER_ACTIVE_EPSILON);
+                let current_state = (
+                    snapshot.track_id,
+                    snapshot.playhead_frame,
+                    snapshot.is_playing,
+                    snapshot.underrun_count,
+                );
+
                 if let Some(channel) = subscribed {
-                    let packet = encode_telemetry_packet(&snapshot);
-                    if channel
-                        .send(InvokeResponseBody::Raw(packet.to_vec()))
-                        .is_err()
-                        && let Ok(mut guard) = telemetry_slot.lock()
-                        && guard.as_ref().is_some_and(|ch| ch.id() == channel.id())
-                    {
-                        *guard = None;
+                    let channel_changed = last_channel_id != Some(channel.id());
+                    let state_changed = last_state != Some(current_state);
+                    // Stream at 60 Hz during playback or live meter decay, and emit one clean
+                    // zeroed frame right after audio settles; skip redundant idle IPC spam.
+                    let should_send = channel_changed
+                        || state_changed
+                        || snapshot.is_playing
+                        || has_signal
+                        || last_had_signal;
+
+                    if should_send {
+                        let packet = encode_telemetry_packet(&snapshot);
+                        if channel
+                            .send(InvokeResponseBody::Raw(packet.to_vec()))
+                            .is_err()
+                        {
+                            if let Ok(mut guard) = telemetry_slot.lock()
+                                && guard.as_ref().is_some_and(|ch| ch.id() == channel.id())
+                            {
+                                *guard = None;
+                            }
+                            last_channel_id = None;
+                        } else {
+                            last_channel_id = Some(channel.id());
+                            last_state = Some(current_state);
+                            last_had_signal = has_signal;
+                        }
                     }
+                } else {
+                    last_channel_id = None;
                 }
-                thread::sleep(TELEMETRY_POLL_INTERVAL);
+
+                let sleep_for = if snapshot.is_playing || has_signal {
+                    TELEMETRY_ACTIVE_INTERVAL
+                } else {
+                    TELEMETRY_IDLE_INTERVAL
+                };
+                thread::sleep(sleep_for);
             }
         }) {
         Ok(handle) => Some(handle),

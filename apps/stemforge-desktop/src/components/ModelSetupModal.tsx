@@ -1,14 +1,7 @@
-import { useEffect, useId, useRef } from "react";
-import {
-  CheckCircle2,
-  Cpu,
-  Download,
-  HardDrive,
-  ShieldCheck,
-  X,
-} from "lucide-react";
+import { useEffect, useId, useRef, type MouseEvent as ReactMouseEvent } from "react";
 import { formatMiB } from "../chords";
 import type { DownloadProgressEvent, ModelStatusDto } from "../types";
+import { CheckCircleIcon, CloseIcon, EngineIcon, ExportIcon } from "./Icons";
 
 interface ModelSetupModalProps {
   open: boolean;
@@ -32,6 +25,7 @@ export function ModelSetupModal({
   onClose,
 }: ModelSetupModalProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const pointerDownOnBackdropRef = useRef(false);
   const titleId = useId();
 
   useEffect(() => {
@@ -56,6 +50,35 @@ export function ModelSetupModal({
     onClose();
   };
 
+  // Light-dismiss fallback for engines without native `<dialog closedby>`
+  const handleDialogPointerDown = (e: ReactMouseEvent<HTMLDialogElement>) => {
+    pointerDownOnBackdropRef.current = e.target === dialogRef.current;
+  };
+
+  const handleDialogClick = (e: ReactMouseEvent<HTMLDialogElement>) => {
+    const dialog = dialogRef.current;
+    const startedOnBackdrop = pointerDownOnBackdropRef.current;
+    pointerDownOnBackdropRef.current = false;
+    if (
+      !dialog ||
+      downloading ||
+      !startedOnBackdrop ||
+      "closedBy" in HTMLDialogElement.prototype ||
+      e.target !== dialog
+    ) {
+      return;
+    }
+    const rect = dialog.getBoundingClientRect();
+    const inside =
+      rect.top <= e.clientY &&
+      e.clientY <= rect.top + rect.height &&
+      rect.left <= e.clientX &&
+      e.clientX <= rect.left + rect.width;
+    if (!inside) {
+      dialog.close();
+    }
+  };
+
   const expectedBytes = modelStatus?.expectedBytes ?? 165_612_636;
   const cached = modelStatus?.cached ?? false;
   const pct = Math.min(100, Math.max(0, progress?.percent ?? 0));
@@ -64,7 +87,10 @@ export function ModelSetupModal({
   return (
     <dialog
       ref={dialogRef}
+      {...({ closedby: downloading ? "none" : "any" } as Record<string, string>)}
       aria-labelledby={titleId}
+      onPointerDown={handleDialogPointerDown}
+      onClick={handleDialogClick}
       onCancel={(e) => {
         if (downloading) {
           e.preventDefault();
@@ -74,17 +100,20 @@ export function ModelSetupModal({
     >
       <div className="flex flex-col">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3.5">
+        <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 py-4">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-cyan-500/15 text-cyan-400">
-              <Cpu className="h-4 w-4" aria-hidden="true" />
-            </div>
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--accent-soft)] text-[var(--accent)]">
+              <EngineIcon className="h-4 w-4" />
+            </span>
             <div>
-              <h1 id={titleId} className="text-base font-bold text-slate-100">
-                Local AI Stem Engine Setup
+              <h1
+                id={titleId}
+                className="text-[15px] font-semibold text-[var(--text-primary)]"
+              >
+                Local AI Engine
               </h1>
-              <p className="text-xs text-slate-400">
-                HTDemucs 4-Stem ONNX · 100% Offline Inference
+              <p className="text-[11px] text-[var(--text-muted)]">
+                HTDemucs 4-Stem ONNX · 100% Offline
               </p>
             </div>
           </div>
@@ -94,90 +123,83 @@ export function ModelSetupModal({
             disabled={downloading}
             onClick={() => dialogRef.current?.close()}
             aria-label="Close model setup modal"
-            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-slate-100 disabled:opacity-40"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-40"
           >
-            <X className="h-4 w-4" aria-hidden="true" />
+            <CloseIcon className="h-4 w-4" />
           </button>
         </div>
 
         {/* Body */}
         <div className="space-y-4 p-5">
-          {/* Status Card */}
+          {/* Status Banner */}
           <div
-            className={`flex items-start gap-3 rounded-xl border p-3.5 ${
-              cached
-                ? "border-emerald-500/35 bg-emerald-500/10"
-                : "border-amber-500/35 bg-amber-500/10"
-            }`}
+            className="flex items-start gap-3 rounded-xl px-3.5 py-3 text-xs"
+            style={{
+              backgroundColor: cached ? "var(--ok-soft)" : "var(--warn-soft)",
+            }}
           >
-            {cached ? (
-              <CheckCircle2
-                className="mt-0.5 h-5 w-5 shrink-0 text-emerald-400"
-                aria-hidden="true"
-              />
-            ) : (
-              <Download
-                className="mt-0.5 h-5 w-5 shrink-0 text-amber-400"
-                aria-hidden="true"
-              />
-            )}
-            <div className="min-w-0 text-xs">
-              <p className="font-semibold text-slate-100">
+            <span
+              className="mt-0.5 shrink-0"
+              style={{ color: cached ? "var(--ok)" : "var(--warn)" }}
+            >
+              {cached ? (
+                <CheckCircleIcon className="h-4 w-4" />
+              ) : (
+                <ExportIcon className="h-4 w-4" />
+              )}
+            </span>
+            <div className="min-w-0">
+              <p className="font-semibold text-[var(--text-primary)]">
                 {cached
-                  ? "HTDemucs ONNX weights verified and ready locally"
-                  : `One-time download required (${formatMiB(expectedBytes)})`}
+                  ? "Weights verified and ready offline"
+                  : `One-time download (${formatMiB(expectedBytes)})`}
               </p>
-              <p className="mt-1 leading-relaxed text-slate-300">
+              <p className="mt-0.5 leading-relaxed text-[var(--text-secondary)]">
                 {cached
-                  ? "All stem separation runs entirely on your machine with zero cloud uploads or subscriptions."
-                  : "StemForge downloads the open-source HTDemucs ONNX weights once to your local cache, verifies its SHA-256 checksum, and runs offline forever."}
+                  ? "All stem separation and chord analysis execute locally with zero cloud uploads."
+                  : "StemForge downloads the HTDemucs ONNX weights once, verifies the SHA-256 hash, and runs locally forever."}
               </p>
             </div>
           </div>
 
-          {/* Model Metadata */}
-          <div className="grid grid-cols-2 gap-2.5 text-xs">
-            <div className="rounded-lg border border-slate-800 bg-[#090c14] p-3">
-              <span className="flex items-center gap-1.5 text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
-                <HardDrive className="h-3 w-3 text-cyan-400" aria-hidden="true" />
-                Model Package
-              </span>
-              <p className="font-mono-tabular mt-1 font-semibold text-slate-200">
-                {modelStatus?.modelName ?? "htdemucs_4s_v4.onnx"}
-              </p>
-              <p className="font-mono-tabular mt-0.5 text-[11px] text-slate-400">
-                {formatMiB(expectedBytes)} · SHA-256 verified
-              </p>
+          {/* Runtime Specs */}
+          <dl className="grid grid-cols-2 gap-2.5 text-xs">
+            <div className="rounded-lg bg-[var(--bg-elevated)] px-3 py-2.5">
+              <dt className="text-[10px] font-semibold tracking-[0.06em] text-[var(--text-muted)] uppercase">
+                Model
+              </dt>
+              <dd className="font-mono-tabular mt-1 truncate font-semibold text-[var(--text-primary)]">
+                {modelStatus?.modelName ?? "HTDemucs 4-Stems"}
+              </dd>
+              <dd className="font-mono-tabular mt-0.5 text-[11px] text-[var(--text-muted)]">
+                {formatMiB(expectedBytes)} · SHA-256
+              </dd>
             </div>
 
-            <div className="rounded-lg border border-slate-800 bg-[#090c14] p-3">
-              <span className="flex items-center gap-1.5 text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
-                <ShieldCheck
-                  className="h-3 w-3 text-emerald-400"
-                  aria-hidden="true"
-                />
-                Runtime Profile
-              </span>
-              <p className="mt-1 font-semibold text-slate-200">
-                {modelStatus?.memoryProfile ?? "Balanced"}
-              </p>
-              <p className="font-mono-tabular mt-0.5 text-[11px] text-slate-400">
+            <div className="rounded-lg bg-[var(--bg-elevated)] px-3 py-2.5">
+              <dt className="text-[10px] font-semibold tracking-[0.06em] text-[var(--text-muted)] uppercase">
+                System
+              </dt>
+              <dd className="mt-1 font-semibold text-[var(--text-primary)]">
+                {modelStatus?.memoryProfile ?? "Balanced"} profile
+              </dd>
+              <dd className="font-mono-tabular mt-0.5 text-[11px] text-[var(--text-muted)]">
                 Audio:{" "}
                 {modelStatus === null
                   ? "Initializing"
                   : modelStatus.audioReady
-                    ? `${modelStatus.deviceSampleRate} Hz Ready`
+                    ? `${(modelStatus.deviceSampleRate / 1000).toFixed(1)} kHz Ready`
                     : "Offline"}
-              </p>
+              </dd>
             </div>
-          </div>
+          </dl>
 
           {modelStatus?.cachePath && (
-            <div className="rounded-lg border border-slate-800/80 bg-[#090c14] px-3 py-2">
-              <span className="block text-[10px] font-semibold tracking-wider text-slate-500 uppercase">
-                Local Cache Path
+            <div className="rounded-lg bg-[var(--bg-elevated)] px-3 py-2">
+              <span className="block text-[10px] font-semibold tracking-[0.06em] text-[var(--text-muted)] uppercase">
+                Cache Location
               </span>
-              <p className="font-mono-tabular mt-0.5 truncate text-[11px] text-slate-300">
+              <p className="font-mono-tabular mt-0.5 truncate text-[11px] text-[var(--text-secondary)]">
                 {modelStatus.cachePath}
               </p>
             </div>
@@ -185,21 +207,21 @@ export function ModelSetupModal({
 
           {/* Download Progress */}
           {downloading && (
-            <div className="space-y-2 rounded-xl border border-cyan-500/30 bg-cyan-500/5 p-3.5">
+            <div className="space-y-2 rounded-xl bg-[var(--bg-elevated)] p-3.5">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-cyan-300">
+                <span className="font-medium text-[var(--text-primary)]">
                   {pct >= 99
                     ? "Verifying SHA-256 checksum..."
-                    : "Downloading HTDemucs ONNX weights..."}
+                    : "Downloading weights..."}
                 </span>
-                <span className="font-mono-tabular font-bold text-slate-100">
+                <span className="font-mono-tabular font-semibold text-[var(--accent)]">
                   {pct.toFixed(1)}%
                 </span>
               </div>
 
-              <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-recessed)]">
                 <div
-                  className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-emerald-400 transition-[width] duration-150"
+                  className="h-full rounded-full bg-[var(--accent)] transition-[width] duration-150"
                   style={{ width: `${pct}%` }}
                 />
               </div>
@@ -208,7 +230,7 @@ export function ModelSetupModal({
                 {pct.toFixed(1)}%
               </progress>
 
-              <p className="font-mono-tabular text-[11px] text-slate-400">
+              <p className="font-mono-tabular text-[11px] text-[var(--text-muted)]">
                 {formatMiB(progress?.downloadedBytes ?? 0)} /{" "}
                 {formatMiB(totalBytes)}
               </p>
@@ -218,26 +240,25 @@ export function ModelSetupModal({
           {error && (
             <div
               role="alert"
-              className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200"
+              className="rounded-lg bg-[var(--danger-soft)] px-3.5 py-2.5 text-xs text-[var(--danger)]"
             >
               {error}
             </div>
           )}
 
-          {/* License Notice */}
-          <p className="text-[11px] leading-relaxed text-slate-400">
+          <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
             {modelStatus?.licenseNotice ??
-              "HTDemucs weights (MIT / Meta Research) are downloaded on demand and executed locally via ONNX Runtime."}
+              "HTDemucs weights (MIT / Meta Research) are downloaded on demand and run locally via ONNX Runtime."}
           </p>
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-end gap-2 border-t border-slate-800 bg-[#0e1320] px-5 py-3.5">
+        <div className="flex items-center justify-end gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-5 py-3.5">
           {downloading ? (
             <button
               type="button"
               onClick={onCancelDownload}
-              className="rounded-lg border border-rose-500/50 bg-rose-500/15 px-4 py-1.5 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/25"
+              className="rounded-lg bg-[var(--danger-soft)] px-4 py-1.5 text-xs font-semibold text-[var(--danger)] transition hover:opacity-85"
             >
               Cancel Download
             </button>
@@ -246,7 +267,7 @@ export function ModelSetupModal({
               type="button"
               autoFocus
               onClick={() => dialogRef.current?.close()}
-              className="rounded-lg bg-cyan-400 px-4 py-1.5 text-xs font-bold text-slate-950 transition hover:bg-cyan-300"
+              className="rounded-lg bg-[var(--accent)] px-4 py-1.5 text-xs font-semibold text-[var(--accent-contrast)] transition hover:bg-[var(--accent-hover)]"
             >
               Done
             </button>
@@ -255,7 +276,7 @@ export function ModelSetupModal({
               <button
                 type="button"
                 onClick={() => dialogRef.current?.close()}
-                className="rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-slate-300 transition hover:border-slate-500 hover:text-white"
+                className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
               >
                 Later
               </button>
@@ -263,10 +284,10 @@ export function ModelSetupModal({
                 type="button"
                 autoFocus
                 onClick={onStartDownload}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-400 px-4 py-1.5 text-xs font-bold text-slate-950 transition hover:bg-cyan-300"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 py-1.5 text-xs font-semibold text-[var(--accent-contrast)] transition hover:bg-[var(--accent-hover)]"
               >
-                <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                Download Model ({formatMiB(expectedBytes)})
+                <ExportIcon className="h-3.5 w-3.5" />
+                Download ({formatMiB(expectedBytes)})
               </button>
             </>
           )}

@@ -1,18 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  AlertTriangle,
-  AudioLines,
-  CheckCircle2,
-  Cpu,
-  Download,
-  FileAudio,
-  FolderOpen,
-  Loader2,
-  Sparkles,
-  Upload,
-  X,
-} from "lucide-react";
-import {
   applyChordOverride,
   cancelActiveJob,
   createDemoTrack,
@@ -42,10 +29,28 @@ import { findActiveChordIndex } from "./chords";
 import { ChordEditDialog } from "./components/ChordEditDialog";
 import { ChordLane } from "./components/ChordLane";
 import { ExportDialog } from "./components/ExportDialog";
+import {
+  AlertIcon,
+  CloseIcon,
+  ExportIcon,
+  MoonIcon,
+  OpenFileIcon,
+  StemForgeLogo,
+  SunIcon,
+  UploadDropIcon,
+} from "./components/Icons";
 import { ModelSetupModal } from "./components/ModelSetupModal";
 import { StemMixer } from "./components/StemMixer";
 import { TransportBar } from "./components/TransportBar";
 import { WaveformCanvas } from "./components/WaveformCanvas";
+import {
+  applyColorSchemeMeta,
+  readStoredScheme,
+  resolveCurrentTheme,
+  subscribeThemeChanges,
+  toggleColorScheme,
+  type ResolvedTheme,
+} from "./theme";
 import {
   STEM_ORDER,
   type AudioTelemetryPacket,
@@ -98,13 +103,13 @@ function formatStageLabel(stage: string): string {
     case "loadingModel":
       return "Initializing Local ONNX Session";
     case "separating":
-      return "Separating 4 Stems (HTDemucs)";
+      return "Separating 4 Stems";
     case "analyzingChords":
-      return "Detecting Beat Grid & Slash Chords";
+      return "Detecting Beat Grid & Chords";
     case "preparingPlayback":
-      return "Preparing Lock-Free Playback Buffers";
+      return "Preparing Audio Engine";
     case "done":
-      return "Track Ready";
+      return "Ready";
     default:
       return stage || "Processing Track";
   }
@@ -113,12 +118,16 @@ function formatStageLabel(stage: string): string {
 export function App() {
   const inTauri = isTauriRuntime();
 
-  // High-frequency 60 Hz telemetry lives strictly in a ref (zero 60 Hz React re-renders)
+  // Theme state synced cleanly with `<meta name="color-scheme">` and OS preference
+  const [theme, setTheme] = useState<ResolvedTheme>(resolveCurrentTheme);
+
+  // 60 Hz telemetry lives strictly in a ref (zero 60 Hz React re-renders!)
   const telemetryRef = useRef<AudioTelemetryPacket>(createEmptyTelemetry());
   const trackRef = useRef<TrackLoadedDto | null>(null);
 
-  // Change-detection refs so React only re-renders on meaningful state transitions
+  // Change-detection refs so React only updates on meaningful transitions
   const lastPlayingRef = useRef(false);
+  const lastPausedFrameRef = useRef(-1);
   const lastChordIdxRef = useRef(-1);
   const lastUnderrunRef = useRef(0);
   const pipelineBusyRef = useRef(false);
@@ -133,8 +142,9 @@ export function App() {
   });
   trackRef.current = track;
 
-  // Low-frequency synced display states (timecode is rendered via direct DOM ref in TransportBar)
+  // Low-frequency synced display states
   const [isPlaying, setIsPlayingState] = useState(false);
+  const [seekVersion, setSeekVersion] = useState(0);
   const [activeChordIndex, setActiveChordIndex] = useState(-1);
   const [underrunCount, setUnderrunCount] = useState(0);
 
@@ -187,18 +197,26 @@ export function App() {
       setToast({ id: Date.now(), kind, text });
       toastTimerRef.current = window.setTimeout(() => {
         setToast(null);
-      }, 4500);
+      }, 4200);
     },
     [],
   );
 
-  // Clean up toast timer on unmount
+  useEffect(() => {
+    applyColorSchemeMeta(readStoredScheme());
+    return subscribeThemeChanges(setTheme);
+  }, []);
+
   useEffect(() => {
     return () => {
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
       }
     };
+  }, []);
+
+  const handleToggleTheme = useCallback(() => {
+    setTheme(toggleColorScheme());
   }, []);
 
   // Fetch initial model & audio readiness status on boot
@@ -236,7 +254,6 @@ export function App() {
       }
 
       const currentTrack = trackRef.current;
-      // Ignore stale track packets right after a new track loads
       if (
         currentTrack &&
         packet.trackId !== 0 &&
@@ -250,6 +267,14 @@ export function App() {
       if (packet.isPlaying !== lastPlayingRef.current) {
         lastPlayingRef.current = packet.isPlaying;
         setIsPlayingState(packet.isPlaying);
+      }
+
+      // Snap playhead to exact final stopped RT frame after optimistic pause or paused seek
+      if (!packet.isPlaying && packet.playheadFrame !== lastPausedFrameRef.current) {
+        lastPausedFrameRef.current = packet.playheadFrame;
+        setSeekVersion((v) => v + 1);
+      } else if (packet.isPlaying) {
+        lastPausedFrameRef.current = -1;
       }
 
       if (packet.underrunCount !== lastUnderrunRef.current) {
@@ -331,6 +356,7 @@ export function App() {
 
         setTrack(loaded);
         setIsPlayingState(false);
+        setSeekVersion((v) => v + 1);
         setActiveChordIndex(lastChordIdxRef.current);
         setStemStates(createDefaultStems());
         setMasterGainState(1.0);
@@ -353,7 +379,7 @@ export function App() {
         setPipelineJob(null);
         const msg = formatErrorMessage(err);
         if (msg.toLowerCase().includes("cancel")) {
-          showToast("info", "Separation job cancelled.");
+          showToast("info", "Separation cancelled.");
         } else {
           showToast("error", `Could not separate track: ${msg}`);
         }
@@ -411,7 +437,10 @@ export function App() {
         await handleLoadAudioPath(selected);
       }
     } catch (err) {
-      showToast("error", `Failed to open file picker: ${formatErrorMessage(err)}`);
+      showToast(
+        "error",
+        `Failed to open file picker: ${formatErrorMessage(err)}`,
+      );
     }
   }, [handleLoadAudioPath, showToast]);
 
@@ -438,7 +467,7 @@ export function App() {
       });
       setModelStatus(updatedStatus);
       setModelDownloading(false);
-      showToast("success", "HTDemucs ONNX weights verified and ready locally.");
+      showToast("success", "HTDemucs weights verified locally.");
       setModelModalOpen(false);
     } catch (err) {
       setModelDownloading(false);
@@ -476,8 +505,9 @@ export function App() {
       }
       const clamped = Math.max(0, Math.min(current.frames, Math.round(frame)));
       telemetryRef.current.playheadFrame = clamped;
-      const sec = clamped / Math.max(1, current.sampleRate);
+      setSeekVersion((v) => v + 1);
 
+      const sec = clamped / Math.max(1, current.sampleRate);
       const chordIdx = findActiveChordIndex(current.chords, sec);
       if (chordIdx !== lastChordIdxRef.current) {
         lastChordIdxRef.current = chordIdx;
@@ -534,8 +564,7 @@ export function App() {
   );
 
   const handleResetMix = useCallback(() => {
-    const defaults = createDefaultStems();
-    setStemStates(defaults);
+    setStemStates(createDefaultStems());
     setMasterGainState(1.0);
     for (const kind of STEM_ORDER) {
       void setStemState(kind, 1.0, false, false).catch(() => {});
@@ -545,7 +574,10 @@ export function App() {
 
   const handleSpeedChange = useCallback(
     (nextSpeed: number) => {
-      const clamped = Math.max(0.5, Math.min(1.5, Number(nextSpeed.toFixed(2))));
+      const clamped = Math.max(
+        0.5,
+        Math.min(1.5, Number(nextSpeed.toFixed(2))),
+      );
       setSpeedState(clamped);
       void setSpeed(clamped).catch((err) => {
         showToast("error", `Speed change failed: ${formatErrorMessage(err)}`);
@@ -611,7 +643,6 @@ export function App() {
       return;
     }
 
-    // Create a convenient default 8-second loop starting at playhead
     const startFrame = Math.min(
       Math.max(0, telemetryRef.current.playheadFrame),
       Math.max(0, current.frames - Math.round(current.sampleRate * 2)),
@@ -634,7 +665,10 @@ export function App() {
     const endFrame =
       loopRegion.endFrame > startFrame + minSpan
         ? loopRegion.endFrame
-        : Math.min(current.frames, startFrame + Math.round(current.sampleRate * 4));
+        : Math.min(
+            current.frames,
+            startFrame + Math.round(current.sampleRate * 4),
+          );
     applyLoop({ enabled: loopRegion.enabled, startFrame, endFrame });
   }, [applyLoop, loopRegion]);
 
@@ -673,7 +707,6 @@ export function App() {
     [metronomeEnabled, showToast],
   );
 
-  // Chord edit / revert handlers
   const handleSaveChord = useCallback(
     async (
       index: number,
@@ -689,7 +722,7 @@ export function App() {
           bass,
         );
         setTrack((prev) => (prev ? { ...prev, chords: updatedChords } : prev));
-        showToast("success", "Chord override applied.");
+        showToast("success", "Chord updated.");
       } catch (err) {
         showToast("error", `Could not update chord: ${formatErrorMessage(err)}`);
       }
@@ -702,7 +735,7 @@ export function App() {
       try {
         const updatedChords = await revertChordOverride(index);
         setTrack((prev) => (prev ? { ...prev, chords: updatedChords } : prev));
-        showToast("info", "Chord reverted to automatic detection.");
+        showToast("info", "Chord reverted to auto detection.");
       } catch (err) {
         showToast("error", `Could not revert chord: ${formatErrorMessage(err)}`);
       }
@@ -710,7 +743,6 @@ export function App() {
     [showToast],
   );
 
-  // Audio export flow (returns true only when an export actually succeeded)
   const handleExportAudio = useCallback(
     async (options: {
       target: ExportTargetDto;
@@ -742,7 +774,7 @@ export function App() {
           includeLoopOnly: options.includeLoopOnly,
         });
         const savedFile = savedPath.split(/[\\/]/).pop() || savedPath;
-        showToast("success", `Exported "${savedFile}" successfully.`);
+        showToast("success", `Exported "${savedFile}".`);
         return true;
       } catch (err) {
         showToast("error", `Export failed: ${formatErrorMessage(err)}`);
@@ -752,7 +784,7 @@ export function App() {
     [showToast],
   );
 
-  // Global workstation keyboard shortcuts (strictly disabled inside inputs & open <dialog>s)
+  // Global keyboard shortcuts (disabled inside inputs & open <dialog>s)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) {
@@ -822,77 +854,59 @@ export function App() {
       : null;
 
   return (
-    <div className="relative flex h-dvh flex-col overflow-hidden bg-[#0c0f18] text-slate-100 select-none">
-      {/* Studio Top Bar */}
-      <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-slate-800/80 bg-[#111624] px-4">
-        {/* Brand & Track Identity */}
+    <div className="relative flex h-dvh flex-col overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)] select-none">
+      {/* Minimal Studio Header (48px) */}
+      <header className="flex h-12 shrink-0 items-center justify-between gap-4 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4">
+        {/* Left: Transparent Brand Mark + Active Track */}
         <div className="flex min-w-0 items-center gap-3">
-          <div className="flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-cyan-400/25 to-emerald-400/20 border border-cyan-400/40 text-cyan-300">
-              <AudioLines className="h-4.5 w-4.5" aria-hidden="true" />
-            </div>
-            <div className="leading-tight">
-              <span className="block text-sm font-bold tracking-tight text-white">
-                StemForge
-              </span>
-              <span className="block text-[10px] font-medium tracking-wider text-slate-400 uppercase">
-                Local AI Workstation
-              </span>
-            </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <StemForgeLogo className="h-6 w-6" />
+            <span className="text-sm font-bold tracking-tight text-[var(--text-primary)]">
+              StemForge
+            </span>
           </div>
 
-          <div className="h-6 w-px bg-slate-800" aria-hidden="true" />
-
-          {track ? (
-            <div className="flex min-w-0 items-center gap-2">
-              <FileAudio
-                className="h-4 w-4 shrink-0 text-cyan-400"
+          {track && (
+            <>
+              <div
+                className="h-4 w-px bg-[var(--border-subtle)]"
                 aria-hidden="true"
               />
-              <span className="truncate text-sm font-semibold text-slate-100">
-                {track.title}
-              </span>
-              <span className="font-mono-tabular hidden rounded border border-slate-800 bg-[#090c14] px-1.5 py-0.5 text-[10px] text-slate-400 sm:inline-block">
-                {(track.sampleRate / 1000).toFixed(1)} kHz
-              </span>
-            </div>
-          ) : (
-            <span className="text-xs text-slate-400">
-              Drop or open an audio file to separate 4 stems &amp; detect chords
-            </span>
-          )}
-
-          {!inTauri && (
-            <span className="hidden items-center gap-1 rounded-full border border-violet-500/35 bg-violet-500/10 px-2 py-0.5 text-[10px] font-semibold text-violet-300 md:inline-flex">
-              <Sparkles className="h-3 w-3" aria-hidden="true" />
-              Browser Preview
-            </span>
+              <div className="flex min-w-0 items-baseline gap-2">
+                <span className="truncate text-[13px] font-medium text-[var(--text-primary)]">
+                  {track.title}
+                </span>
+                <span className="font-mono-tabular hidden shrink-0 text-[11px] text-[var(--text-muted)] sm:inline">
+                  {(track.sampleRate / 1000).toFixed(1)} kHz
+                </span>
+              </div>
+            </>
           )}
         </div>
 
-        {/* Action Cluster */}
-        <div className="flex shrink-0 items-center gap-2">
+        {/* Right: Essential Actions Only */}
+        <div className="flex shrink-0 items-center gap-1.5">
           {underrunCount > 0 && (
             <span
               title="Audio output buffer underruns detected"
-              className="font-mono-tabular inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[11px] font-medium text-amber-300"
+              className="font-mono-tabular inline-flex items-center gap-1 rounded-md bg-[var(--warn-soft)] px-2 py-1 text-[11px] font-medium text-[var(--warn)]"
             >
-              <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-              {underrunCount} xrun
+              <AlertIcon className="h-3.5 w-3.5" />
+              {underrunCount}
             </span>
           )}
 
           {modelStatus && !modelStatus.audioReady && (
             <span
               title="No active audio output device detected"
-              className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/10 px-2 py-1 text-[11px] font-medium text-rose-300"
+              className="inline-flex items-center gap-1 rounded-md bg-[var(--danger-soft)] px-2 py-1 text-[11px] font-medium text-[var(--danger)]"
             >
-              <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-              Audio Offline
+              <AlertIcon className="h-3.5 w-3.5" />
+              No Audio
             </span>
           )}
 
-          {/* Model Readiness Badge */}
+          {/* Subtle Model Readiness Button */}
           <button
             type="button"
             aria-label={
@@ -901,48 +915,75 @@ export function App() {
                 : "Setup local AI model"
             }
             onClick={() => setModelModalOpen(true)}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+            className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition ${
               modelStatus?.cached
-                ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:border-emerald-400/60"
-                : "border-amber-500/45 bg-amber-500/15 text-amber-200 hover:border-amber-400"
+                ? "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                : "bg-[var(--warn-soft)] text-[var(--warn)] hover:opacity-85"
             }`}
           >
-            {modelStatus?.cached ? (
-              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-            ) : (
-              <Cpu className="h-3.5 w-3.5" aria-hidden="true" />
-            )}
+            <span
+              className="h-2 w-2 rounded-full"
+              style={{
+                backgroundColor: modelStatus?.cached
+                  ? "var(--ok)"
+                  : "var(--warn)",
+              }}
+              aria-hidden="true"
+            />
             <span className="hidden sm:inline">
-              {modelStatus?.cached ? "HTDemucs Ready" : "Setup AI Model"}
+              {modelStatus?.cached ? "HTDemucs" : "Setup AI"}
             </span>
           </button>
 
-          {/* Open Audio File */}
+          {/* Theme Toggle (Dark / Light following OS by default) */}
+          <button
+            type="button"
+            onClick={handleToggleTheme}
+            aria-label={
+              theme === "dark"
+                ? "Switch to light theme"
+                : "Switch to dark theme"
+            }
+            title={
+              theme === "dark"
+                ? "Switch to light mode"
+                : "Switch to dark mode"
+            }
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+          >
+            {theme === "dark" ? (
+              <SunIcon className="h-4 w-4" />
+            ) : (
+              <MoonIcon className="h-4 w-4" />
+            )}
+          </button>
+
+          {/* Open File */}
           <button
             type="button"
             disabled={pipelineJob !== null}
             onClick={() => void handleOpenFilePicker()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-100 transition hover:border-cyan-400/60 hover:text-cyan-200 disabled:opacity-40"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-xs font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)] disabled:opacity-40"
           >
-            <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
-            Open Audio
+            <OpenFileIcon className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+            Open
           </button>
 
-          {/* Export */}
+          {/* Primary Export CTA */}
           <button
             type="button"
             disabled={!track || pipelineJob !== null}
             onClick={() => setExportModalOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-400 px-3 py-1.5 text-xs font-bold text-slate-950 transition hover:bg-cyan-300 disabled:opacity-40"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 text-xs font-semibold text-[var(--accent-contrast)] transition hover:bg-[var(--accent-hover)] disabled:opacity-40"
           >
-            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+            <ExportIcon className="h-3.5 w-3.5" />
             Export
           </button>
         </div>
       </header>
 
-      {/* Main Workspace */}
-      <main className="relative flex min-h-0 flex-1 flex-col gap-3 p-3">
+      {/* Main Studio Surface */}
+      <main className="relative flex min-h-0 flex-1 flex-col">
         {track ? (
           <>
             <ChordLane
@@ -959,62 +1000,60 @@ export function App() {
               onSeekToSec={handleSeekSec}
             />
 
-            <div className="flex min-h-0 flex-1 gap-3">
+            {/* Integrated Logic Pro / Moises Arrangement Grid: 1:1 Aligned Track Headers + Waveforms */}
+            <div className="flex min-h-0 flex-1">
+              <StemMixer
+                telemetryRef={telemetryRef}
+                isPlaying={isPlaying}
+                stemStates={stemStates}
+                disabled={pipelineJob !== null}
+                onStemChange={handleStemChange}
+                onResetMix={handleResetMix}
+              />
+
               <WaveformCanvas
                 track={track}
                 telemetryRef={telemetryRef}
+                isPlaying={isPlaying}
+                seekVersion={seekVersion}
+                theme={theme}
                 stemStates={stemStates}
                 loopRegion={loopRegion}
                 onSeekFrame={handleSeekFrame}
                 onLoopChange={applyLoop}
               />
-
-              <StemMixer
-                telemetryRef={telemetryRef}
-                stemStates={stemStates}
-                masterGain={masterGain}
-                disabled={pipelineJob !== null}
-                onStemChange={handleStemChange}
-                onMasterGainChange={handleMasterGainChange}
-                onResetMix={handleResetMix}
-              />
             </div>
           </>
         ) : (
-          /* Empty State Studio Drop Zone */
+          /* Calm, Uncluttered Welcome / Drop Zone */
           <section
             aria-label="Audio file drop zone"
             className="flex flex-1 items-center justify-center p-6"
           >
             <div
-              className={`flex w-full max-w-xl flex-col items-center rounded-2xl border-2 border-dashed px-8 py-12 text-center transition ${
+              className={`flex w-full max-w-md flex-col items-center rounded-2xl border border-dashed px-8 py-12 text-center transition-colors ${
                 dragHover
-                  ? "border-cyan-400 bg-cyan-500/10 shadow-[0_0_40px_rgba(34,211,238,0.18)]"
-                  : "border-slate-700/80 bg-[#131826]/80"
+                  ? "border-[var(--accent)] bg-[var(--accent-soft)]"
+                  : "border-[var(--border-strong)] bg-[var(--bg-surface)]"
               }`}
             >
-              <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-cyan-400/30 bg-cyan-500/10 text-cyan-300">
-                <Upload className="h-7 w-7" aria-hidden="true" />
-              </div>
+              <StemForgeLogo className="mb-5 h-14 w-14" />
 
-              <h1 className="text-xl font-bold tracking-tight text-white">
-                Drop an Audio Track to Separate Stems
+              <h1 className="text-lg font-semibold tracking-tight text-[var(--text-primary)]">
+                Drop an audio track to begin
               </h1>
-              <p className="mt-2 max-w-md text-sm leading-relaxed text-slate-400">
-                Split into <strong className="text-amber-400">Drums</strong>,{" "}
-                <strong className="text-violet-400">Bass</strong>,{" "}
-                <strong className="text-cyan-400">Other</strong>, and{" "}
-                <strong className="text-emerald-400">Vocals</strong> with
-                stem-aware slash-chord detection — 100% locally on your machine.
+              <p className="mt-1.5 max-w-xs text-[13px] leading-relaxed text-[var(--text-secondary)]">
+                Separate Drums, Bass, Other, and Vocals with stem-aware slash
+                chords — 100% locally.
               </p>
 
-              <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+              <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
                 <button
                   type="button"
                   onClick={() => void handleOpenFilePicker()}
-                  className="inline-flex items-center gap-2 rounded-xl bg-cyan-400 px-5 py-2.5 text-sm font-bold text-slate-950 shadow-[0_0_24px_rgba(34,211,238,0.28)] transition hover:bg-cyan-300"
+                  className="inline-flex h-10 items-center gap-2 rounded-xl bg-[var(--accent)] px-5 text-sm font-semibold text-[var(--accent-contrast)] transition hover:bg-[var(--accent-hover)]"
                 >
-                  <FolderOpen className="h-4 w-4" aria-hidden="true" />
+                  <OpenFileIcon className="h-4 w-4" />
                   Open Audio File
                 </button>
 
@@ -1022,95 +1061,91 @@ export function App() {
                   <button
                     type="button"
                     onClick={() => setModelModalOpen(true)}
-                    className="inline-flex items-center gap-2 rounded-xl border border-amber-500/45 bg-amber-500/15 px-4 py-2.5 text-sm font-semibold text-amber-200 transition hover:bg-amber-500/25"
+                    className="inline-flex h-10 items-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-4 text-sm font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-hover)]"
                   >
-                    <Download className="h-4 w-4" aria-hidden="true" />
-                    Download AI Model
+                    Setup AI Model
                   </button>
                 )}
               </div>
 
-              <p className="font-mono-tabular mt-6 text-[11px] text-slate-500">
-                Supports MP3 · WAV · FLAC · OGG · M4A · AAC · AIFF
+              <p className="font-mono-tabular mt-6 text-[11px] text-[var(--text-muted)]">
+                MP3 · WAV · FLAC · OGG · M4A · AAC · AIFF
               </p>
             </div>
           </section>
         )}
 
-        {/* Drag-and-Drop Overlay when a track is already loaded */}
+        {/* Crisp Drag-and-Drop Overlay (zero heavy backdrop blur) */}
         {dragHover && track && !pipelineJob && (
-          <div className="pointer-events-none absolute inset-3 z-20 flex items-center justify-center rounded-2xl border-2 border-dashed border-cyan-400 bg-[#090c14]/88 backdrop-blur-sm">
+          <div className="pointer-events-none absolute inset-3 z-20 flex items-center justify-center rounded-2xl border-2 border-dashed border-[var(--accent)] bg-[var(--bg-surface)]/95">
             <div className="flex flex-col items-center text-center">
-              <Upload
-                className="mb-3 h-10 w-10 text-cyan-300"
-                aria-hidden="true"
-              />
-              <p className="text-lg font-bold text-white">
-                Drop audio file to separate new track
+              <UploadDropIcon className="mb-2.5 h-8 w-8 text-[var(--accent)]" />
+              <p className="text-base font-semibold text-[var(--text-primary)]">
+                Drop audio file to separate
               </p>
-              <p className="mt-1 text-xs text-slate-400">
-                MP3, WAV, FLAC, OGG, or M4A
+              <p className="mt-1 text-xs text-[var(--text-muted)]">
+                MP3, WAV, FLAC, OGG, M4A, AAC, AIFF
               </p>
             </div>
           </div>
         )}
 
-        {/* Active Separation Progress Overlay */}
+        {/* Clean Separation Progress Overlay */}
         {pipelineJob && (
           <div
             role="status"
             aria-live="polite"
-            className="absolute inset-0 z-30 flex items-center justify-center bg-[#060910]/80 backdrop-blur-sm p-4"
+            className="absolute inset-0 z-30 flex items-center justify-center bg-[var(--bg-app)]/85 p-4"
           >
-            <div className="w-full max-w-md rounded-2xl border border-slate-700/90 bg-[#131826] p-6 shadow-2xl">
-              <div className="flex items-start gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-cyan-500/15 text-cyan-300">
-                  <Loader2
-                    className="h-5 w-5 animate-spin"
+            <div className="w-full max-w-sm rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-5 shadow-2xl">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span
+                    className="sf-spin h-4 w-4 shrink-0 rounded-full border-2 border-[var(--border-strong)] border-t-[var(--accent)]"
                     aria-hidden="true"
                   />
+                  <div className="min-w-0">
+                    <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+                      {formatStageLabel(pipelineJob.progress.stage)}
+                    </h2>
+                    <p className="mt-0.5 truncate text-xs text-[var(--text-muted)]">
+                      {pipelineJob.fileName}
+                    </p>
+                  </div>
                 </div>
-                <div className="min-w-0 flex-1">
-                  <h2 className="text-sm font-bold text-white">
-                    {formatStageLabel(pipelineJob.progress.stage)}
-                  </h2>
-                  <p className="mt-0.5 truncate text-xs text-slate-400">
-                    {pipelineJob.fileName}
-                  </p>
-                </div>
-                <span className="font-mono-tabular text-sm font-bold text-cyan-300">
+                <span className="font-mono-tabular text-xs font-semibold text-[var(--accent)]">
                   {Math.round(pipelineJob.progress.percent)}%
                 </span>
               </div>
 
-              <div className="mt-4 h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
+              <div className="mt-4 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-recessed)]">
                 <div
-                  className="h-full rounded-full bg-gradient-to-r from-amber-400 via-cyan-400 to-emerald-400 transition-[width] duration-200"
+                  className="h-full rounded-full bg-[var(--accent)] transition-[width] duration-200"
                   style={{
                     width: `${Math.min(100, Math.max(2, pipelineJob.progress.percent))}%`,
                   }}
                 />
               </div>
 
-              <div className="mt-2.5 flex items-center justify-between text-xs text-slate-400">
+              <div className="mt-2.5 flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
                 <span className="truncate pr-2">
                   {pipelineJob.progress.message}
                 </span>
                 {pipelineJob.progress.totalChunks > 0 && (
-                  <span className="font-mono-tabular shrink-0 font-semibold text-slate-200">
-                    {pipelineJob.progress.completedChunks} /{" "}
-                    {pipelineJob.progress.totalChunks} chunks
+                  <span className="font-mono-tabular shrink-0 font-medium text-[var(--text-primary)]">
+                    {pipelineJob.progress.completedChunks}/
+                    {pipelineJob.progress.totalChunks}
                   </span>
                 )}
               </div>
 
-              <div className="mt-5 flex justify-end">
+              <div className="mt-4 flex justify-end">
                 <button
                   type="button"
                   onClick={handleCancelPipeline}
-                  className="rounded-lg border border-rose-500/45 bg-rose-500/15 px-3.5 py-1.5 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/25"
+                  className="rounded-lg bg-[var(--danger-soft)] px-3 py-1.5 text-xs font-medium text-[var(--danger)] transition hover:opacity-85"
                 >
-                  Cancel Separation
+                  Cancel
                 </button>
               </div>
             </div>
@@ -1118,17 +1153,14 @@ export function App() {
         )}
       </main>
 
-      {/* Studio Transport & Practice DSP Footer */}
+      {/* Minimalist Studio Transport Dock */}
       <TransportBar
         hasTrack={track !== null}
         isPlaying={isPlaying}
+        seekVersion={seekVersion}
         telemetryRef={telemetryRef}
         sampleRate={track?.sampleRate ?? 44_100}
         durationSecs={track?.durationSecs ?? 0}
-        bpm={track?.beatGrid.bpm ?? 120}
-        keyRoot={track?.keyRoot ?? "C"}
-        keyIsMinor={track?.keyIsMinor ?? false}
-        preferFlats={preferFlats}
         speed={speed}
         pitchSemitones={pitchSemitones}
         transposeDrums={transposeDrums}
@@ -1136,6 +1168,7 @@ export function App() {
         loopRegion={loopRegion}
         metronomeEnabled={metronomeEnabled}
         metronomeGain={metronomeGain}
+        masterGain={masterGain}
         onTogglePlay={handleTogglePlay}
         onRestart={handleRestart}
         onSpeedChange={handleSpeedChange}
@@ -1147,6 +1180,7 @@ export function App() {
         onSetLoopB={handleSetLoopB}
         onToggleMetronome={handleToggleMetronome}
         onMetronomeGainChange={handleMetronomeGainChange}
+        onMasterGainChange={handleMasterGainChange}
       />
 
       {/* Native <dialog> Modals */}
@@ -1191,22 +1225,28 @@ export function App() {
           key={toast.id}
           role="status"
           aria-live="polite"
-          className={`fixed right-4 bottom-20 z-40 flex max-w-md items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs font-medium shadow-2xl ${
-            toast.kind === "error"
-              ? "border-rose-500/50 bg-[#25121a] text-rose-100"
-              : toast.kind === "success"
-                ? "border-emerald-500/50 bg-[#0e221c] text-emerald-100"
-                : "border-cyan-500/45 bg-[#101c2c] text-cyan-100"
-          }`}
+          className="fixed right-4 bottom-16 z-40 flex max-w-sm items-center gap-2.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-xs font-medium text-[var(--text-primary)] shadow-lg"
         >
+          <span
+            className="h-2 w-2 shrink-0 rounded-full"
+            style={{
+              backgroundColor:
+                toast.kind === "error"
+                  ? "var(--danger)"
+                  : toast.kind === "success"
+                    ? "var(--ok)"
+                    : "var(--accent)",
+            }}
+            aria-hidden="true"
+          />
           <span className="flex-1">{toast.text}</span>
           <button
             type="button"
             onClick={() => setToast(null)}
             aria-label="Dismiss notification"
-            className="rounded p-0.5 text-current/70 hover:text-current"
+            className="rounded p-0.5 text-[var(--text-muted)] transition hover:text-[var(--text-primary)]"
           >
-            <X className="h-3.5 w-3.5" aria-hidden="true" />
+            <CloseIcon className="h-3.5 w-3.5" />
           </button>
         </div>
       )}

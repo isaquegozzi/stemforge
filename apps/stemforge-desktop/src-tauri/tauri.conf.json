@@ -15,11 +15,11 @@
         "title": "StemForge",
         "width": 1320,
         "height": 840,
-        "minWidth": 980,
-        "minHeight": 640,
+        "minWidth": 760,
+        "minHeight": 580,
         "resizable": true,
         "dragDropEnabled": true,
-        "backgroundColor": "#0c0f18"
+        "backgroundColor": "#0e0e10"
       }
     ],
     "security": {

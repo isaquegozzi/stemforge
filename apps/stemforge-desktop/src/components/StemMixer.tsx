@@ -1,54 +1,54 @@
-import { useEffect, useRef, type RefObject } from "react";
-import { RotateCcw } from "lucide-react";
+import { useEffect, useRef, type CSSProperties, type RefObject } from "react";
 import {
   STEM_META,
   type AudioTelemetryPacket,
   type StemChannelState,
   type StemKind,
 } from "../types";
+import { ResetIcon, StemIcon } from "./Icons";
+import { TIMELINE_RULER_HEIGHT } from "./WaveformCanvas";
 
 interface StemMixerProps {
   telemetryRef: RefObject<AudioTelemetryPacket>;
+  isPlaying: boolean;
   stemStates: Record<StemKind, StemChannelState>;
-  masterGain: number;
   disabled?: boolean;
   onStemChange: (stem: StemKind, next: StemChannelState) => void;
-  onMasterGainChange: (gain: number) => void;
   onResetMix: () => void;
 }
 
-/** Convert linear peak amplitude (0..1.25+) to normalized studio meter height (0..1) using a -48 dB floor. */
+/** Convert linear peak amplitude (0..1.25+) to normalized meter ratio (0..1) using a -48 dB floor. */
 function linearPeakToMeter(linear: number): number {
   if (!Number.isFinite(linear) || linear <= 0.0004) {
     return 0;
   }
   const db = 20 * Math.log10(linear);
-  // Map -48 dB -> 0.0, 0 dB -> 0.88, +3 dB -> 1.0
-  const normalized = (db + 48) / 51;
-  return Math.max(0, Math.min(1, normalized));
+  return Math.max(0, Math.min(1, (db + 48) / 51));
 }
 
 function formatGainPct(gain: number): string {
   return `${Math.round(gain * 100)}%`;
 }
 
+/**
+ * Logic Pro / Moises Studio aligned left track headers (1:1 horizontal rows with WaveformCanvas).
+ * Each channel owns a bespoke SVG instrument icon, M/S toggles, custom range fader,
+ * and dirty-checked horizontal stereo peak meters whose rAF loop sleeps at 0% CPU when idle.
+ */
 export function StemMixer({
   telemetryRef,
+  isPlaying,
   stemStates,
-  masterGain,
   disabled = false,
   onStemChange,
-  onMasterGainChange,
   onResetMix,
 }: StemMixerProps) {
-  // 10 stereo meter bars: indices 0..7 = 4 stems (L,R), indices 8..9 = master (L,R)
+  // 8 horizontal stereo meter bars: indices 0..7 = 4 stems (L, R)
   const meterBarRefs = useRef<Array<HTMLDivElement | null>>([]);
-  const peakHoldRefs = useRef<Array<HTMLDivElement | null>>([]);
-  const smoothedLevelsRef = useRef<Float32Array>(new Float32Array(10));
-  const peakHoldLevelsRef = useRef<Float32Array>(new Float32Array(10));
-  const peakHoldTimersRef = useRef<Float32Array>(new Float32Array(10));
+  const smoothedRef = useRef<Float32Array>(new Float32Array(8));
+  const lastWrittenRef = useRef<Float32Array>(new Float32Array(8));
 
-  // 60fps direct DOM meter transform loop (strictly zero React setState calls!)
+  // On-demand 60fps direct-DOM meter loop that sleeps automatically when paused and decayed to 0
   useEffect(() => {
     let rafId = 0;
     let lastTime = performance.now();
@@ -58,157 +58,147 @@ export function StemMixer({
       lastTime = now;
 
       const tel = telemetryRef.current;
-      const rawPeaks = [
-        tel.stemPeaks[0][0],
-        tel.stemPeaks[0][1],
-        tel.stemPeaks[1][0],
-        tel.stemPeaks[1][1],
-        tel.stemPeaks[2][0],
-        tel.stemPeaks[2][1],
-        tel.stemPeaks[3][0],
-        tel.stemPeaks[3][1],
-        tel.masterPeaks[0],
-        tel.masterPeaks[1],
-      ];
+      const smoothed = smoothedRef.current;
+      const lastWritten = lastWrittenRef.current;
+      const releaseDecay = Math.exp(-dt * 12);
+      let anyNonZero = false;
 
-      const smoothed = smoothedLevelsRef.current;
-      const holds = peakHoldLevelsRef.current;
-      const timers = peakHoldTimersRef.current;
-      const releaseDecay = Math.exp(-dt * 11.5);
-
-      for (let i = 0; i < 10; i++) {
-        const target = linearPeakToMeter(rawPeaks[i] ?? 0);
+      for (let i = 0; i < 8; i++) {
+        const pair = tel.stemPeaks[i >> 1];
+        const raw = pair ? (pair[i & 1] ?? 0) : 0;
+        const target = linearPeakToMeter(raw);
         const prev = smoothed[i] ?? 0;
         const nextLevel =
           target >= prev ? target : Math.max(target, prev * releaseDecay);
-        smoothed[i] = nextLevel < 0.003 ? 0 : nextLevel;
-
-        // Peak-hold indicator with 0.55s hold then smooth drop
-        let hold = holds[i] ?? 0;
-        let holdTimer = timers[i] ?? 0;
-        if (nextLevel >= hold) {
-          hold = nextLevel;
-          holdTimer = 0.55;
-        } else if (holdTimer > 0) {
-          holdTimer = Math.max(0, holdTimer - dt);
-        } else {
-          hold = Math.max(nextLevel, hold - dt * 0.75);
-        }
-        holds[i] = hold < 0.004 ? 0 : hold;
-        timers[i] = holdTimer;
-
-        const barEl = meterBarRefs.current[i];
-        if (barEl) {
-          barEl.style.transform = `scaleY(${smoothed[i] ?? 0})`;
+        const quantized = nextLevel < 0.004 ? 0 : nextLevel;
+        smoothed[i] = quantized;
+        if (quantized > 0) {
+          anyNonZero = true;
         }
 
-        const holdEl = peakHoldRefs.current[i];
-        if (holdEl) {
-          const h = holds[i] ?? 0;
-          holdEl.style.opacity = h > 0.02 ? "1" : "0";
-          holdEl.style.transform = `translateY(${((1 - h) * 100).toFixed(2)}%)`;
+        const prevWritten = lastWritten[i] ?? -1;
+        if (Math.abs(quantized - prevWritten) >= 0.004 || (quantized === 0 && prevWritten !== 0)) {
+          lastWritten[i] = quantized;
+          const barEl = meterBarRefs.current[i];
+          if (barEl) {
+            barEl.style.transform = `scaleX(${quantized.toFixed(3)})`;
+          }
         }
       }
 
-      rafId = window.requestAnimationFrame(stepMeters);
+      if (isPlaying || anyNonZero) {
+        rafId = window.requestAnimationFrame(stepMeters);
+      }
     };
 
     rafId = window.requestAnimationFrame(stepMeters);
     return () => window.cancelAnimationFrame(rafId);
-  }, [telemetryRef]);
+  }, [isPlaying, telemetryRef]);
 
   const anySolo = STEM_META.some((m) => stemStates[m.kind].solo);
+  const isModified = STEM_META.some((m) => {
+    const st = stemStates[m.kind];
+    return Math.abs(st.gain - 1.0) > 0.005 || st.mute || st.solo;
+  });
 
   return (
     <aside
-      aria-label="Stem mixer"
-      className="flex w-[348px] shrink-0 flex-col rounded-xl border border-slate-800/80 bg-[#131826] p-3"
+      aria-label="Stem channels"
+      className="flex w-[228px] shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-surface)]"
     >
-      <div className="mb-2.5 flex items-center justify-between">
-        <h2 className="text-xs font-semibold tracking-wider text-slate-300 uppercase">
-          Stem Mixer
-        </h2>
+      {/* Header strip aligned with WaveformCanvas ruler */}
+      <div
+        className="flex shrink-0 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3"
+        style={{ height: `${TIMELINE_RULER_HEIGHT}px` }}
+      >
+        <span className="text-[10px] font-semibold tracking-[0.08em] text-[var(--text-muted)] uppercase">
+          Stems
+        </span>
         <button
           type="button"
           onClick={onResetMix}
-          disabled={disabled}
-          title="Reset all stem faders, mute, and solo states"
-          className="inline-flex items-center gap-1 rounded-md border border-slate-700/80 bg-slate-900 px-2 py-0.5 text-[11px] font-medium text-slate-300 transition hover:border-cyan-400/50 hover:text-cyan-300 disabled:opacity-40"
+          disabled={disabled || !isModified}
+          title="Reset all stem levels, mute, and solo"
+          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-35"
         >
-          <RotateCcw className="h-3 w-3" aria-hidden="true" />
+          <ResetIcon className="h-3 w-3" />
           Reset
         </button>
       </div>
 
-      <div className="grid flex-1 min-h-0 grid-cols-5 gap-2">
+      {/* 4 Track Headers aligned 1:1 with the 4 waveform lanes */}
+      <div className="grid min-h-0 flex-1 grid-rows-4 divide-y divide-[var(--border-subtle)]">
         {STEM_META.map((meta, idx) => {
           const st = stemStates[meta.kind];
           const mutedBySolo = anySolo && !st.solo;
+          const inactive = st.mute || mutedBySolo;
           const sliderId = `stem-fader-${meta.kind.toLowerCase()}`;
+          const pct = Math.max(0, Math.min(100, (st.gain / 2) * 100));
           const leftMeterIdx = idx * 2;
           const rightMeterIdx = idx * 2 + 1;
 
           return (
             <div
               key={meta.kind}
-              className={`flex min-h-0 flex-col items-center rounded-lg border px-1.5 py-2 transition ${
-                st.solo
-                  ? "border-cyan-400/50 bg-[#0d1526]"
-                  : st.mute || mutedBySolo
-                    ? "border-slate-800/70 bg-[#0b0e18] opacity-75"
-                    : "border-slate-800/90 bg-[#0c101b]"
+              className={`flex min-h-0 flex-col justify-center gap-1.5 overflow-hidden px-3 py-1.5 transition-opacity ${
+                inactive ? "opacity-55" : "opacity-100"
               }`}
             >
-              {/* Stem Header */}
-              <div className="mb-1.5 flex items-center gap-1">
-                <span
-                  className="h-2 w-2 rounded-full"
-                  style={{ backgroundColor: meta.color }}
-                  aria-hidden="true"
-                />
-                <span className="text-[11px] font-semibold tracking-tight text-slate-200">
-                  {meta.shortLabel}
-                </span>
+              {/* Row 1: Instrument SVG + Name + Mute / Solo */}
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span
+                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md"
+                    style={{
+                      color: meta.cssVar,
+                      backgroundColor: `color-mix(in srgb, ${meta.cssVar} 14%, transparent)`,
+                    }}
+                  >
+                    <StemIcon kind={meta.kind} className="h-3.5 w-3.5" />
+                  </span>
+                  <span className="truncate text-[13px] font-medium text-[var(--text-primary)]">
+                    {meta.label}
+                  </span>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    aria-pressed={st.mute}
+                    aria-label={`Mute ${meta.label}`}
+                    disabled={disabled}
+                    onClick={() =>
+                      onStemChange(meta.kind, { ...st, mute: !st.mute })
+                    }
+                    className={`flex h-6 w-6 items-center justify-center rounded text-[11px] font-semibold transition ${
+                      st.mute
+                        ? "bg-[var(--danger)] text-white"
+                        : "border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    M
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={st.solo}
+                    aria-label={`Solo ${meta.label}`}
+                    disabled={disabled}
+                    onClick={() =>
+                      onStemChange(meta.kind, { ...st, solo: !st.solo })
+                    }
+                    className={`flex h-6 w-6 items-center justify-center rounded text-[11px] font-semibold transition ${
+                      st.solo
+                        ? "bg-[var(--accent)] text-[var(--accent-contrast)]"
+                        : "border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    S
+                  </button>
+                </div>
               </div>
 
-              {/* Mute & Solo */}
-              <div className="mb-2 flex w-full gap-1">
-                <button
-                  type="button"
-                  aria-pressed={st.mute}
-                  aria-label={`Mute ${meta.label}`}
-                  disabled={disabled}
-                  onClick={() =>
-                    onStemChange(meta.kind, { ...st, mute: !st.mute })
-                  }
-                  className={`flex-1 rounded py-0.5 text-[10px] font-bold transition ${
-                    st.mute
-                      ? "bg-rose-500 text-white shadow-[0_0_10px_rgba(244,63,94,0.35)]"
-                      : "border border-slate-700/80 bg-slate-900 text-slate-400 hover:border-slate-500 hover:text-slate-200"
-                  }`}
-                >
-                  M
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={st.solo}
-                  aria-label={`Solo ${meta.label}`}
-                  disabled={disabled}
-                  onClick={() =>
-                    onStemChange(meta.kind, { ...st, solo: !st.solo })
-                  }
-                  className={`flex-1 rounded py-0.5 text-[10px] font-bold transition ${
-                    st.solo
-                      ? "bg-cyan-400 text-slate-950 shadow-[0_0_10px_rgba(34,211,238,0.35)]"
-                      : "border border-slate-700/80 bg-slate-900 text-slate-400 hover:border-slate-500 hover:text-slate-200"
-                  }`}
-                >
-                  S
-                </button>
-              </div>
-
-              {/* Vertical Fader + Stereo 60fps Peak Meter */}
-              <div className="flex min-h-0 flex-1 items-stretch justify-center gap-1.5 py-1">
+              {/* Row 2: Precision Horizontal Fader + Gain Readout */}
+              <div className="flex items-center gap-2">
                 <label htmlFor={sliderId} className="sr-only">
                   {meta.label} gain
                 </label>
@@ -219,9 +209,15 @@ export function StemMixer({
                   max={2}
                   step={0.01}
                   value={st.gain}
+                  aria-valuetext={formatGainPct(st.gain)}
                   disabled={disabled}
-                  style={{ accentColor: meta.glow }}
-                  title={`${meta.label}: ${formatGainPct(st.gain)} (double-click to reset to 100%)`}
+                  style={
+                    {
+                      "--range-fill": meta.cssVar,
+                      "--range-pct": `${pct.toFixed(1)}%`,
+                    } as CSSProperties
+                  }
+                  title={`${meta.label}: ${formatGainPct(st.gain)} (double-click to reset)`}
                   onChange={(e) =>
                     onStemChange(meta.kind, {
                       ...st,
@@ -231,147 +227,47 @@ export function StemMixer({
                   onDoubleClick={() =>
                     onStemChange(meta.kind, { ...st, gain: 1.0 })
                   }
-                  className="studio-fader"
+                  className="studio-range flex-1"
                 />
 
-                {/* Twin Stereo Meter L / R */}
-                <div
-                  className="flex items-stretch gap-[2px] rounded bg-[#070a11] p-[2px] border border-slate-800/80"
-                  aria-hidden="true"
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => onStemChange(meta.kind, { ...st, gain: 1.0 })}
+                  aria-label={`Reset ${meta.label} gain to 100%`}
+                  title="Click to reset to 100%"
+                  className="font-mono-tabular w-9 shrink-0 text-right text-[11px] font-medium text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
                 >
-                  {[leftMeterIdx, rightMeterIdx].map((mIdx) => (
-                    <div
-                      key={mIdx}
-                      className="relative h-full w-[5px] overflow-hidden rounded-[2px] bg-slate-900/90"
-                    >
-                      <div
-                        ref={(el) => {
-                          meterBarRefs.current[mIdx] = el;
-                        }}
-                        className="absolute inset-x-0 bottom-0 h-full origin-bottom rounded-[2px] will-change-transform"
-                        style={{
-                          transform: "scaleY(0)",
-                          background: `linear-gradient(to top, ${meta.color} 0%, ${meta.glow} 78%, #f43f5e 94%)`,
-                        }}
-                      />
-                      <div
-                        ref={(el) => {
-                          peakHoldRefs.current[mIdx] = el;
-                        }}
-                        className="pointer-events-none absolute inset-0 opacity-0 will-change-transform"
-                        style={{ transform: "translateY(100%)" }}
-                      >
-                        <div className="h-[2px] w-full bg-white/90" />
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                  {formatGainPct(st.gain)}
+                </button>
               </div>
 
-              {/* Gain Readout */}
-              <button
-                type="button"
-                disabled={disabled}
-                onClick={() =>
-                  onStemChange(meta.kind, { ...st, gain: 1.0 })
-                }
-                aria-label={`Reset ${meta.label} gain to 100%`}
-                title="Click to reset gain to 100%"
-                className="font-mono-tabular mt-1 text-[10px] font-medium text-slate-300 hover:text-white"
+              {/* Row 3: Sleek Twin Stereo Level Meter (L / R) */}
+              <div
+                className="flex flex-col gap-[2px]"
+                aria-hidden="true"
               >
-                {formatGainPct(st.gain)}
-              </button>
-              <span className="text-[9px] text-slate-500">{meta.label}</span>
+                {[leftMeterIdx, rightMeterIdx].map((mIdx) => (
+                  <div
+                    key={mIdx}
+                    className="relative h-[3px] w-full overflow-hidden rounded-full bg-[var(--bg-recessed)]"
+                  >
+                    <div
+                      ref={(el) => {
+                        meterBarRefs.current[mIdx] = el;
+                      }}
+                      className="h-full w-full origin-left rounded-full"
+                      style={{
+                        transform: "scaleX(0)",
+                        backgroundColor: meta.cssVar,
+                      }}
+                    />
+                  </div>
+                ))}
+              </div>
             </div>
           );
         })}
-
-        {/* Master Channel Strip */}
-        <div className="flex min-h-0 flex-col items-center rounded-lg border border-slate-700/80 bg-[#0f1525] px-1.5 py-2">
-          <div className="mb-1.5 flex items-center gap-1">
-            <span
-              className="h-2 w-2 rounded-full bg-slate-200"
-              aria-hidden="true"
-            />
-            <span className="text-[11px] font-bold tracking-tight text-slate-100">
-              MST
-            </span>
-          </div>
-
-          <button
-            type="button"
-            disabled={disabled}
-            onClick={() => onMasterGainChange(1.0)}
-            title="Reset master output to unity (100%)"
-            className="mb-2 w-full rounded border border-slate-700/80 bg-slate-900 py-0.5 text-[10px] font-semibold text-slate-300 transition hover:border-cyan-400/50 hover:text-cyan-300"
-          >
-            0 dB
-          </button>
-
-          <div className="flex min-h-0 flex-1 items-stretch justify-center gap-1.5 py-1">
-            <label htmlFor="master-fader" className="sr-only">
-              Master gain
-            </label>
-            <input
-              id="master-fader"
-              type="range"
-              min={0}
-              max={2}
-              step={0.01}
-              value={masterGain}
-              disabled={disabled}
-              title={`Master: ${formatGainPct(masterGain)} (double-click to reset to 100%)`}
-              onChange={(e) => onMasterGainChange(Number(e.target.value))}
-              onDoubleClick={() => onMasterGainChange(1.0)}
-              className="studio-fader"
-            />
-
-            <div
-              className="flex items-stretch gap-[2px] rounded bg-[#070a11] p-[2px] border border-slate-800/80"
-              aria-hidden="true"
-            >
-              {[8, 9].map((mIdx) => (
-                <div
-                  key={mIdx}
-                  className="relative h-full w-[6px] overflow-hidden rounded-[2px] bg-slate-900/90"
-                >
-                  <div
-                    ref={(el) => {
-                      meterBarRefs.current[mIdx] = el;
-                    }}
-                    className="absolute inset-x-0 bottom-0 h-full origin-bottom rounded-[2px] will-change-transform"
-                    style={{
-                      transform: "scaleY(0)",
-                      background:
-                        "linear-gradient(to top, #10b981 0%, #22d3ee 55%, #f59e0b 82%, #f43f5e 95%)",
-                    }}
-                  />
-                  <div
-                    ref={(el) => {
-                      peakHoldRefs.current[mIdx] = el;
-                    }}
-                    className="pointer-events-none absolute inset-0 opacity-0 will-change-transform"
-                    style={{ transform: "translateY(100%)" }}
-                  >
-                    <div className="h-[2px] w-full bg-white" />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <button
-            type="button"
-            disabled={disabled}
-            onClick={() => onMasterGainChange(1.0)}
-            aria-label="Reset master gain to 100%"
-            title="Click to reset master gain to 100%"
-            className="font-mono-tabular mt-1 text-[10px] font-semibold text-cyan-300 hover:text-cyan-200"
-          >
-            {formatGainPct(masterGain)}
-          </button>
-          <span className="text-[9px] text-slate-400">Master</span>
-        </div>
       </div>
     </aside>
   );

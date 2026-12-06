@@ -1,155 +1,250 @@
 @import "tailwindcss";
 
 :root {
-  color-scheme: dark;
-  accent-color: #22d3ee;
-  --bg-obsidian: #0c0f18;
-  --bg-elevated: #131826;
-  --bg-recessed: #090c14;
-  --border-subtle: rgba(148, 163, 184, 0.14);
-  --accent-cyan: #22d3ee;
-  --stem-drums: #f59e0b;
-  --stem-bass: #a855f7;
-  --stem-other: #22d3ee;
-  --stem-vocals: #10b981;
-  --scrollbar-thumb: #334155;
-  --scrollbar-track: #0c0f18;
+  color-scheme: light dark;
 
-  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
-  scrollbar-width: thin;
-
-  font-family:
-    "Inter",
-    ui-sans-serif,
-    system-ui,
-    -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    sans-serif;
-}
-
-.font-mono-tabular {
-  font-family:
-    "JetBrains Mono",
-    ui-monospace,
-    SFMono-Regular,
-    Menlo,
-    Monaco,
-    Consolas,
-    monospace;
-  font-variant-numeric: tabular-nums;
-}
-
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
-}
-
-* {
-  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
-  scrollbar-width: thin;
-}
-
-/* Legacy fallback for WebKit/Blink browsers without standard scrollbar-color */
-@supports not (scrollbar-color: auto) {
-  :root,
-  * {
-    scrollbar-width: auto;
+  /* Reflect explicit <meta name="color-scheme"> override into CSS light-dark() */
+  &:has(> head > meta[name="color-scheme"][content="dark"]) {
+    color-scheme: dark;
+  }
+  &:has(> head > meta[name="color-scheme"][content="light"]) {
+    color-scheme: light;
   }
 
-  ::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
+  /* Precision Studio Palette — Neutral Charcoal (Dark) & Warm Architectural Paper (Light) */
+  --bg-app: light-dark(#f4f3ef, #0e0e10);
+  --bg-surface: light-dark(#ffffff, #161619);
+  --bg-elevated: light-dark(#faf9f6, #1e1e23);
+  --bg-recessed: light-dark(#eceae4, #0a0a0c);
+  --bg-hover: light-dark(rgba(20, 20, 23, 0.05), rgba(255, 255, 255, 0.06));
+  --bg-active: light-dark(rgba(20, 20, 23, 0.09), rgba(255, 255, 255, 0.1));
+
+  --border-subtle: light-dark(rgba(20, 20, 23, 0.09), rgba(255, 255, 255, 0.08));
+  --border-strong: light-dark(rgba(20, 20, 23, 0.18), rgba(255, 255, 255, 0.16));
+
+  --text-primary: light-dark(#141417, #f2f2f4);
+  --text-secondary: light-dark(#5c5c66, #9c9ca6);
+  --text-muted: light-dark(#8a8a94, #686873);
+
+  /* Brand Signal Accent — Tactile Studio Vermilion (Ableton / Logic / TE inspired) */
+  --accent: light-dark(#d94624, #f25f3a);
+  --accent-hover: light-dark(#c23c1d, #ff704d);
+  --accent-contrast: #ffffff;
+  --accent-soft: light-dark(rgba(217, 70, 36, 0.1), rgba(242, 95, 58, 0.15));
+  --accent-border: light-dark(rgba(217, 70, 36, 0.34), rgba(242, 95, 58, 0.44));
+
+  /* Functional Telemetry Colors */
+  --ok: light-dark(#0d8f65, #22c58e);
+  --ok-soft: light-dark(rgba(13, 143, 101, 0.1), rgba(34, 197, 142, 0.13));
+  --warn: light-dark(#b4690e, #e89b32);
+  --warn-soft: light-dark(rgba(180, 105, 14, 0.1), rgba(232, 155, 50, 0.14));
+  --danger: light-dark(#cf2e44, #ef5366);
+  --danger-soft: light-dark(rgba(207, 46, 68, 0.1), rgba(239, 83, 102, 0.15));
+
+  /* Harmonized 4-Stem Identity Tokens (legible on both Dark & Light surfaces) */
+  --stem-drums: light-dark(#c97312, #e8922a);
+  --stem-bass: light-dark(#2563eb, #4c8df6);
+  --stem-other: light-dark(#6d4cd4, #9678f2);
+  --stem-vocals: light-dark(#0d946b, #1ec492);
+
+  /* Studio Slider Tokens */
+  --slider-track: light-dark(rgba(20, 20, 23, 0.14), rgba(255, 255, 255, 0.13));
+  --slider-thumb-bg: light-dark(#ffffff, #f4f4f6);
+  --slider-thumb-border: light-dark(rgba(20, 20, 23, 0.28), rgba(0, 0, 0, 0.5));
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: var(--bg-app);
+    color: var(--text-primary);
+    font-family:
+      "Inter", "SF Pro Text", -apple-system, BlinkMacSystemFont, "Segoe UI",
+      Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
-  ::-webkit-scrollbar-thumb {
-    background: var(--scrollbar-thumb);
+  button,
+  [role="button"] {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+}
+
+@layer components {
+  .font-mono-tabular {
+    font-family:
+      "JetBrains Mono", "SF Mono", ui-monospace, SFMono-Regular, Menlo,
+      Consolas, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Native <dialog> modal styling with crisp elevation & smooth entry */
+  dialog {
+    color: var(--text-primary);
+    background: var(--bg-surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 14px;
+    padding: 0;
+    margin: auto;
+    max-width: min(92vw, 500px);
+    width: 100%;
+    box-shadow:
+      0 24px 64px rgba(0, 0, 0, 0.34),
+      0 2px 10px rgba(0, 0, 0, 0.14);
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+    transition:
+      opacity 140ms ease-out,
+      transform 140ms ease-out,
+      display 140ms allow-discrete,
+      overlay 140ms allow-discrete;
+  }
+
+  dialog[open] {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+
+  dialog::backdrop {
+    overflow: hidden;
+    overscroll-behavior: contain;
+    background: light-dark(rgba(14, 14, 16, 0.36), rgba(0, 0, 0, 0.64));
+    transition:
+      background-color 140ms ease-out,
+      display 140ms allow-discrete,
+      overlay 140ms allow-discrete;
+  }
+
+  /* Precision cross-browser custom range slider (native <input type="range">) */
+  input[type="range"].studio-range {
+    --range-fill: var(--accent);
+    --range-pct: 50%;
+    --range-track-h: 4px;
+    --range-thumb-size: 13px;
+
+    -webkit-appearance: none;
+    appearance: none;
+    display: block;
+    width: 100%;
+    height: 22px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+  }
+
+  input[type="range"].studio-range:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
+  }
+
+  input[type="range"].studio-range::-webkit-slider-runnable-track {
+    height: var(--range-track-h);
     border-radius: 9999px;
+    border: 0;
+    background: linear-gradient(
+      to right,
+      var(--range-fill) var(--range-pct),
+      var(--slider-track) var(--range-pct)
+    );
   }
 
-  ::-webkit-scrollbar-track {
-    background: var(--scrollbar-track);
+  input[type="range"].studio-range::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: var(--range-thumb-size);
+    height: var(--range-thumb-size);
+    margin-top: calc((var(--range-track-h) - var(--range-thumb-size)) / 2);
+    border-radius: 9999px;
+    background: var(--slider-thumb-bg);
+    border: 1.5px solid var(--slider-thumb-border);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+    transition: transform 90ms ease-out;
+  }
+
+  input[type="range"].studio-range:hover:not(:disabled)::-webkit-slider-thumb {
+    transform: scale(1.12);
+  }
+
+  input[type="range"].studio-range::-moz-range-track {
+    height: var(--range-track-h);
+    border-radius: 9999px;
+    border: 0;
+    background: var(--slider-track);
+  }
+
+  input[type="range"].studio-range::-moz-range-progress {
+    height: var(--range-track-h);
+    border-radius: 9999px;
+    background: var(--range-fill);
+  }
+
+  input[type="range"].studio-range::-moz-range-thumb {
+    width: var(--range-thumb-size);
+    height: var(--range-thumb-size);
+    border-radius: 9999px;
+    background: var(--slider-thumb-bg);
+    border: 1.5px solid var(--slider-thumb-border);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  }
+
+  input[type="range"].studio-range:focus-visible {
+    outline: 2px solid var(--range-fill);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+
+  .sf-spin {
+    animation: sf-spin 0.9s linear infinite;
   }
 }
 
-/* Native <dialog> scroll containment & backdrop (Modern Web Guidance) */
-dialog:modal {
-  overscroll-behavior: contain;
-  color: #f1f5f9;
-  background: #131826;
-  border: 1px solid rgba(148, 163, 184, 0.22);
-  border-radius: 14px;
-  padding: 0;
-  margin: auto;
-  max-width: min(92vw, 560px);
-  width: 100%;
-  box-shadow:
-    0 24px 64px rgba(0, 0, 0, 0.72),
-    0 0 0 1px rgba(34, 211, 238, 0.1);
+@starting-style {
+  dialog[open] {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
 }
 
-dialog::backdrop {
-  overflow: hidden;
-  overscroll-behavior: contain;
-  background: rgba(5, 8, 15, 0.78);
-  backdrop-filter: blur(6px);
-}
-
-/* High-contrast keyboard focus outline */
-:focus-visible {
-  outline: 2px solid #22d3ee;
-  outline-offset: 2px;
-}
-
-/* Studio vertical fader for channel strips */
-input[type="range"].studio-fader {
-  writing-mode: vertical-lr;
-  direction: rtl;
-  width: 28px;
-  height: 100%;
-  min-height: 112px;
-  cursor: pointer;
-  background: transparent;
-}
-
-/* Studio horizontal precision slider */
-input[type="range"].studio-slider {
-  cursor: pointer;
+/* Minimal, low-profile scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
   height: 6px;
 }
 
-/* Fallback for older engines lacking CSS accent-color */
-@supports not (accent-color: #22d3ee) {
-  input[type="range"].studio-slider {
-    -webkit-appearance: none;
-    appearance: none;
-    background: #1e293b;
-    border-radius: 9999px;
-  }
+::-webkit-scrollbar-track {
+  background: transparent;
+}
 
-  input[type="range"].studio-slider::-webkit-slider-thumb {
-    -webkit-appearance: none;
-    appearance: none;
-    width: 14px;
-    height: 14px;
-    border-radius: 9999px;
-    background: var(--accent-cyan);
-    border: 2px solid #0c0f18;
-  }
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 9999px;
+}
 
-  progress {
-    -webkit-appearance: none;
-    appearance: none;
-    background: #1e293b;
-    border-radius: 9999px;
-    overflow: hidden;
-  }
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
+}
 
-  progress::-webkit-progress-bar {
-    background: #1e293b;
-  }
+/* Accessible high-contrast keyboard focus outline */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 
-  progress::-webkit-progress-value {
-    background: var(--accent-cyan);
+@keyframes sf-spin {
+  to {
+    transform: rotate(360deg);
   }
 }
 

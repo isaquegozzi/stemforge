@@ -1,33 +1,24 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useRef, type CSSProperties, type RefObject } from "react";
+import { formatTimecode } from "../chords";
+import type { AudioTelemetryPacket, LoopRegionState } from "../types";
 import {
-  Drum,
-  Gauge,
-  Mic2,
-  Minus,
-  Pause,
-  Play,
-  Plus,
-  Repeat,
-  SkipBack,
-  Volume2,
-} from "lucide-react";
-import { formatKeyLabel, formatTimecode } from "../chords";
-import type {
-  AudioTelemetryPacket,
-  LoopRegionState,
-  PitchClass,
-} from "../types";
+  DrumsIcon,
+  LoopIcon,
+  MetronomeIcon,
+  PauseIcon,
+  PlayIcon,
+  RestartIcon,
+  VocalsIcon,
+  VolumeIcon,
+} from "./Icons";
 
 interface TransportBarProps {
   hasTrack: boolean;
   isPlaying: boolean;
+  seekVersion: number;
   telemetryRef: RefObject<AudioTelemetryPacket>;
   sampleRate: number;
   durationSecs: number;
-  bpm: number;
-  keyRoot: PitchClass;
-  keyIsMinor: boolean;
-  preferFlats: boolean;
   speed: number;
   pitchSemitones: number;
   transposeDrums: boolean;
@@ -35,6 +26,7 @@ interface TransportBarProps {
   loopRegion: LoopRegionState;
   metronomeEnabled: boolean;
   metronomeGain: number;
+  masterGain: number;
   onTogglePlay: () => void;
   onRestart: () => void;
   onSpeedChange: (speed: number) => void;
@@ -46,20 +38,26 @@ interface TransportBarProps {
   onSetLoopB: () => void;
   onToggleMetronome: () => void;
   onMetronomeGainChange: (gain: number) => void;
+  onMasterGainChange: (gain: number) => void;
 }
 
 const SPEED_PRESETS = [0.75, 1.0, 1.25] as const;
 
+function linearPeakToMeter(linear: number): number {
+  if (!Number.isFinite(linear) || linear <= 0.0004) {
+    return 0;
+  }
+  const db = 20 * Math.log10(linear);
+  return Math.max(0, Math.min(1, (db + 48) / 51));
+}
+
 export function TransportBar({
   hasTrack,
   isPlaying,
+  seekVersion,
   telemetryRef,
   sampleRate,
   durationSecs,
-  bpm,
-  keyRoot,
-  keyIsMinor,
-  preferFlats,
   speed,
   pitchSemitones,
   transposeDrums,
@@ -67,6 +65,7 @@ export function TransportBar({
   loopRegion,
   metronomeEnabled,
   metronomeGain,
+  masterGain,
   onTogglePlay,
   onRestart,
   onSpeedChange,
@@ -78,15 +77,25 @@ export function TransportBar({
   onSetLoopB,
   onToggleMetronome,
   onMetronomeGainChange,
+  onMasterGainChange,
 }: TransportBarProps) {
   const timecodeRef = useRef<HTMLSpanElement | null>(null);
+  const masterMeterLRef = useRef<HTMLDivElement | null>(null);
+  const masterMeterRRef = useRef<HTMLDivElement | null>(null);
+  const masterSmoothedRef = useRef<[number, number]>([0, 0]);
+  const masterWrittenRef = useRef<[number, number]>([-1, -1]);
 
-  // Direct DOM timecode updates (zero periodic React re-renders during playback)
+  // Single on-demand rAF loop for both timecode and compact master stereo meter;
+  // pauses completely when playback stops and meters decay to 0 (zero idle CPU!).
   useEffect(() => {
     let rafId = 0;
     let lastFormatted = "";
+    let lastTime = performance.now();
 
-    const updateTimecode = () => {
+    const syncFrame = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0.004, (now - lastTime) / 1000));
+      lastTime = now;
+
       const el = timecodeRef.current;
       if (el) {
         const sec =
@@ -99,36 +108,69 @@ export function TransportBar({
           el.textContent = formatted;
         }
       }
-      rafId = window.requestAnimationFrame(updateTimecode);
+
+      const rawL = linearPeakToMeter(telemetryRef.current.masterPeaks[0]);
+      const rawR = linearPeakToMeter(telemetryRef.current.masterPeaks[1]);
+      const decay = Math.exp(-dt * 12);
+      const nextL =
+        rawL >= masterSmoothedRef.current[0]
+          ? rawL
+          : Math.max(rawL, masterSmoothedRef.current[0] * decay);
+      const nextR =
+        rawR >= masterSmoothedRef.current[1]
+          ? rawR
+          : Math.max(rawR, masterSmoothedRef.current[1] * decay);
+      const qL = nextL < 0.004 ? 0 : nextL;
+      const qR = nextR < 0.004 ? 0 : nextR;
+      masterSmoothedRef.current = [qL, qR];
+
+      if (
+        Math.abs(qL - masterWrittenRef.current[0]) >= 0.004 ||
+        (qL === 0 && masterWrittenRef.current[0] !== 0)
+      ) {
+        masterWrittenRef.current[0] = qL;
+        if (masterMeterLRef.current) {
+          masterMeterLRef.current.style.transform = `scaleX(${qL.toFixed(3)})`;
+        }
+      }
+      if (
+        Math.abs(qR - masterWrittenRef.current[1]) >= 0.004 ||
+        (qR === 0 && masterWrittenRef.current[1] !== 0)
+      ) {
+        masterWrittenRef.current[1] = qR;
+        if (masterMeterRRef.current) {
+          masterMeterRRef.current.style.transform = `scaleX(${qR.toFixed(3)})`;
+        }
+      }
+
+      if (isPlaying || qL > 0 || qR > 0) {
+        rafId = window.requestAnimationFrame(syncFrame);
+      }
     };
 
-    rafId = window.requestAnimationFrame(updateTimecode);
+    rafId = window.requestAnimationFrame(syncFrame);
     return () => window.cancelAnimationFrame(rafId);
-  }, [hasTrack, sampleRate, telemetryRef]);
+  }, [hasTrack, isPlaying, sampleRate, seekVersion, telemetryRef]);
 
   const drumsLocked = !transposeDrums;
-  const effectiveBpm = bpm * speed;
-  const transposedKey = formatKeyLabel(
-    keyRoot,
-    keyIsMinor,
-    pitchSemitones,
-    preferFlats,
-  );
+  const speedPct = ((speed - 0.5) / 1.0) * 100;
+  const masterPct = (masterGain / 2.0) * 100;
+  const metroPct = (metronomeGain / 2.0) * 100;
 
   return (
-    <footer className="shrink-0 border-t border-slate-800/80 bg-[#111624] px-4 py-2.5">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
-        {/* Left: Playback Transport + Timecode + A-B Loop */}
-        <div className="flex items-center gap-2.5">
+    <footer className="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        {/* Left: Transport + Timecode + A-B Loop */}
+        <div className="flex shrink-0 items-center gap-2">
           <button
             type="button"
             disabled={!hasTrack}
             onClick={onRestart}
             aria-label="Restart playback"
-            title="Jump to start (or Loop A)"
-            className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-700/80 bg-slate-900 text-slate-200 transition hover:border-slate-500 hover:bg-slate-800 disabled:opacity-40"
+            title="Jump to start or Loop A"
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] disabled:opacity-40"
           >
-            <SkipBack className="h-4 w-4" aria-hidden="true" />
+            <RestartIcon className="h-3.5 w-3.5" />
           </button>
 
           <button
@@ -137,262 +179,313 @@ export function TransportBar({
             onClick={onTogglePlay}
             aria-label={isPlaying ? "Pause playback" : "Play track"}
             title={isPlaying ? "Pause (Space)" : "Play (Space)"}
-            className="flex h-10 w-11 items-center justify-center rounded-lg bg-cyan-400 text-slate-950 shadow-[0_0_20px_rgba(34,211,238,0.3)] transition hover:bg-cyan-300 disabled:opacity-40 disabled:shadow-none"
+            className="flex h-9 w-10 items-center justify-center rounded-lg bg-[var(--accent)] text-[var(--accent-contrast)] transition hover:bg-[var(--accent-hover)] disabled:opacity-40"
           >
             {isPlaying ? (
-              <Pause className="h-5 w-5 fill-current" aria-hidden="true" />
+              <PauseIcon className="h-4 w-4" />
             ) : (
-              <Play
-                className="ml-0.5 h-5 w-5 fill-current"
-                aria-hidden="true"
-              />
+              <PlayIcon className="ml-0.5 h-4 w-4" />
             )}
           </button>
 
-          <div className="font-mono-tabular flex items-baseline gap-1 rounded-lg border border-slate-800 bg-[#090c14] px-2.5 py-1.5 text-xs">
-            <span ref={timecodeRef} className="font-semibold text-cyan-300">
+          <div className="font-mono-tabular flex items-baseline gap-1 whitespace-nowrap px-1 text-xs">
+            <span
+              ref={timecodeRef}
+              className="font-semibold text-[var(--text-primary)]"
+            >
               00:00.0
             </span>
-            <span className="text-slate-600">/</span>
-            <span className="text-slate-400">
+            <span className="text-[var(--text-muted)]">/</span>
+            <span className="text-[var(--text-muted)]">
               {formatTimecode(durationSecs)}
             </span>
           </div>
 
-          {/* A-B Loop Cluster */}
-          <div className="flex items-center gap-1 rounded-lg border border-slate-800 bg-[#090c14] p-1">
+          <div
+            className="h-5 w-px bg-[var(--border-subtle)]"
+            aria-hidden="true"
+          />
+
+          {/* Compact A-B Loop controls */}
+          <div className="flex items-center gap-1">
             <button
               type="button"
               disabled={!hasTrack}
               aria-pressed={loopRegion.enabled}
               onClick={onToggleLoop}
               title="Toggle A–B Loop (L)"
-              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold transition ${
+              className={`inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 text-xs font-medium transition ${
                 loopRegion.enabled
-                  ? "bg-cyan-400/20 text-cyan-300 border border-cyan-400/50"
-                  : "border border-transparent text-slate-400 hover:bg-slate-800/80 hover:text-slate-200"
+                  ? "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
               } disabled:opacity-40`}
             >
-              <Repeat className="h-3.5 w-3.5" aria-hidden="true" />
+              <LoopIcon className="h-3.5 w-3.5" />
               Loop
             </button>
             <button
               type="button"
               disabled={!hasTrack}
               onClick={onSetLoopA}
-              title="Set Loop Start A at current playhead ([)"
-              className="rounded-md px-1.5 py-1 text-[11px] font-semibold text-slate-300 transition hover:bg-slate-800 hover:text-cyan-300 disabled:opacity-40"
+              title="Set Loop Start A at playhead ([)"
+              className="font-mono-tabular flex h-8 w-7 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[11px] font-semibold text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] disabled:opacity-40"
             >
-              Set A
+              A
             </button>
             <button
               type="button"
               disabled={!hasTrack}
               onClick={onSetLoopB}
-              title="Set Loop End B at current playhead (])"
-              className="rounded-md px-1.5 py-1 text-[11px] font-semibold text-slate-300 transition hover:bg-slate-800 hover:text-cyan-300 disabled:opacity-40"
+              title="Set Loop End B at playhead (])"
+              className="font-mono-tabular flex h-8 w-7 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[11px] font-semibold text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] disabled:opacity-40"
             >
-              Set B
+              B
             </button>
           </div>
         </div>
 
-        {/* Center: Speed & Pitch Practice Controls */}
-        <div className="flex flex-wrap items-center gap-3">
-          {/* Speed Control */}
-          <div className="flex items-center gap-2 rounded-lg border border-slate-800 bg-[#090c14] px-2.5 py-1.5">
-            <div className="flex flex-col">
-              <label
-                htmlFor="speed-slider"
-                className="flex items-center gap-1 text-[10px] font-semibold tracking-wider text-slate-400 uppercase"
-              >
-                <Gauge className="h-3 w-3 text-cyan-400" aria-hidden="true" />
-                Speed
-                <span className="font-mono-tabular ml-1 text-slate-100">
-                  {Math.round(speed * 100)}%
-                </span>
-              </label>
-              <div className="mt-1 flex items-center gap-1.5">
-                <input
-                  id="speed-slider"
-                  type="range"
-                  min={0.5}
-                  max={1.5}
-                  step={0.01}
-                  value={speed}
-                  disabled={!hasTrack}
-                  onChange={(e) => onSpeedChange(Number(e.target.value))}
-                  onDoubleClick={() => onSpeedChange(1.0)}
-                  title="Playback speed 50%–150% (double-click resets to 100%)"
-                  className="studio-slider w-24"
-                />
-                <span className="font-mono-tabular text-[10px] text-cyan-300">
-                  {hasTrack ? `${effectiveBpm.toFixed(0)} BPM` : "-- BPM"}
-                </span>
-              </div>
-            </div>
-
-            <div className="flex flex-col gap-0.5 border-l border-slate-800 pl-2">
-              <div className="flex items-center gap-1">
-                {SPEED_PRESETS.map((preset) => {
-                  const active = Math.abs(speed - preset) < 0.005;
-                  return (
-                    <button
-                      key={preset}
-                      type="button"
-                      disabled={!hasTrack}
-                      onClick={() => onSpeedChange(preset)}
-                      className={`font-mono-tabular rounded px-1.5 py-0.5 text-[10px] font-semibold transition ${
-                        active
-                          ? "bg-cyan-400/20 text-cyan-300 border border-cyan-400/40"
-                          : "border border-slate-800 bg-slate-900 text-slate-400 hover:border-slate-600 hover:text-slate-200"
-                      } disabled:opacity-40`}
-                    >
-                      {preset}×
-                    </button>
-                  );
-                })}
-              </div>
+        {/* Center: Speed & Pitch Practice Controls (single-row, zero redundant BPM/Key duplication) */}
+        <div className="flex flex-wrap items-center gap-2.5">
+          {/* Speed */}
+          <div className="flex items-center gap-1.5 whitespace-nowrap">
+            <label
+              htmlFor="speed-slider"
+              className="text-[11px] font-medium text-[var(--text-secondary)]"
+            >
+              Speed
+            </label>
+            <input
+              id="speed-slider"
+              type="range"
+              min={0.5}
+              max={1.5}
+              step={0.01}
+              value={speed}
+              aria-valuetext={`${Math.round(speed * 100)}%`}
+              disabled={!hasTrack}
+              style={
+                {
+                  "--range-fill": "var(--accent)",
+                  "--range-pct": `${speedPct.toFixed(1)}%`,
+                } as CSSProperties
+              }
+              onChange={(e) => onSpeedChange(Number(e.target.value))}
+              onDoubleClick={() => onSpeedChange(1.0)}
+              title="Playback speed 50%–150% (double-click resets)"
+              className="studio-range w-20"
+            />
+            <button
+              type="button"
+              disabled={!hasTrack}
+              onClick={() => onSpeedChange(1.0)}
+              title="Click to reset speed to 100%"
+              className="font-mono-tabular w-9 text-right text-xs font-semibold text-[var(--text-primary)] hover:text-[var(--accent)] disabled:opacity-40"
+            >
+              {Math.round(speed * 100)}%
+            </button>
+            <div className="hidden items-center gap-0.5 xl:flex">
+              {SPEED_PRESETS.map((preset) => {
+                const active = Math.abs(speed - preset) < 0.005;
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    disabled={!hasTrack}
+                    onClick={() => onSpeedChange(preset)}
+                    className={`font-mono-tabular rounded px-1.5 py-0.5 text-[10px] font-medium transition ${
+                      active
+                        ? "bg-[var(--accent-soft)] text-[var(--accent)]"
+                        : "text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                    } disabled:opacity-40`}
+                  >
+                    {preset}×
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          {/* Pitch Control */}
-          <div className="flex items-center gap-2 rounded-lg border border-slate-800 bg-[#090c14] px-2.5 py-1.5">
-            <div className="flex flex-col">
-              <div className="flex items-center justify-between gap-2">
-                <label
-                  htmlFor="pitch-slider"
-                  className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase"
-                >
-                  Pitch{" "}
-                  <span className="font-mono-tabular ml-0.5 text-slate-100">
-                    {pitchSemitones > 0
-                      ? `+${pitchSemitones}`
-                      : pitchSemitones}{" "}
-                    st
-                  </span>
-                </label>
-                {hasTrack && (
-                  <span className="rounded bg-cyan-500/15 px-1.5 py-0 text-[10px] font-semibold text-cyan-300">
-                    {transposedKey}
-                  </span>
-                )}
-              </div>
+          <div
+            className="h-5 w-px bg-[var(--border-subtle)]"
+            aria-hidden="true"
+          />
 
-              <div className="mt-1 flex items-center gap-1">
-                <button
-                  type="button"
-                  disabled={!hasTrack || pitchSemitones <= -6}
-                  aria-label="Transpose down one semitone"
-                  onClick={() => onPitchChange(Math.max(-6, pitchSemitones - 1))}
-                  className="flex h-5 w-5 items-center justify-center rounded border border-slate-700 bg-slate-900 text-slate-300 hover:border-cyan-400/60 hover:text-white disabled:opacity-35"
-                >
-                  <Minus className="h-3 w-3" aria-hidden="true" />
-                </button>
-                <input
-                  id="pitch-slider"
-                  type="range"
-                  min={-6}
-                  max={6}
-                  step={1}
-                  value={pitchSemitones}
-                  disabled={!hasTrack}
-                  onChange={(e) => onPitchChange(Number(e.target.value))}
-                  onDoubleClick={() => onPitchChange(0)}
-                  title="Pitch shift -6 to +6 semitones (double-click resets to 0)"
-                  className="studio-slider w-20"
-                />
-                <button
-                  type="button"
-                  disabled={!hasTrack || pitchSemitones >= 6}
-                  aria-label="Transpose up one semitone"
-                  onClick={() => onPitchChange(Math.min(6, pitchSemitones + 1))}
-                  className="flex h-5 w-5 items-center justify-center rounded border border-slate-700 bg-slate-900 text-slate-300 hover:border-cyan-400/60 hover:text-white disabled:opacity-35"
-                >
-                  <Plus className="h-3 w-3" aria-hidden="true" />
-                </button>
-                {pitchSemitones !== 0 && (
-                  <button
-                    type="button"
-                    disabled={!hasTrack}
-                    onClick={() => onPitchChange(0)}
-                    className="ml-0.5 rounded border border-slate-700 px-1 py-0.5 text-[10px] text-slate-300 hover:border-cyan-400/50 hover:text-cyan-300"
-                    title="Reset pitch to original key"
-                  >
-                    0
-                  </button>
-                )}
-              </div>
+          {/* Pitch Stepper + Drums Lock + Vocal Formants */}
+          <div className="flex items-center gap-1.5 whitespace-nowrap">
+            <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+              Pitch
+            </span>
+            <div className="flex items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)]">
+              <button
+                type="button"
+                disabled={!hasTrack || pitchSemitones <= -6}
+                onClick={() => onPitchChange(pitchSemitones - 1)}
+                aria-label="Transpose down 1 semitone"
+                className="flex h-7 w-7 items-center justify-center text-sm font-semibold text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-35"
+              >
+                −
+              </button>
+              <button
+                type="button"
+                disabled={!hasTrack}
+                onClick={() => onPitchChange(0)}
+                title="Click to reset pitch to 0 semitones"
+                className="font-mono-tabular min-w-[42px] px-1 text-center text-xs font-semibold text-[var(--text-primary)] hover:text-[var(--accent)] disabled:opacity-40"
+              >
+                {pitchSemitones > 0 ? `+${pitchSemitones}` : pitchSemitones} st
+              </button>
+              <button
+                type="button"
+                disabled={!hasTrack || pitchSemitones >= 6}
+                onClick={() => onPitchChange(pitchSemitones + 1)}
+                aria-label="Transpose up 1 semitone"
+                className="flex h-7 w-7 items-center justify-center text-sm font-semibold text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-35"
+              >
+                +
+              </button>
             </div>
+
+            <button
+              type="button"
+              disabled={!hasTrack}
+              aria-pressed={drumsLocked}
+              onClick={onToggleDrumsLock}
+              title="Keep drums locked at 0 semitones when transposing"
+              className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11px] font-medium transition ${
+                drumsLocked
+                  ? "border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--stem-drums)]"
+                  : "border-transparent text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              } disabled:opacity-40`}
+            >
+              <DrumsIcon className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">0 st</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={!hasTrack}
+              aria-pressed={vocalFormantPreserve}
+              onClick={onToggleVocalFormant}
+              title="Preserve natural vocal formants when pitch-shifting"
+              className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11px] font-medium transition ${
+                vocalFormantPreserve
+                  ? "border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--stem-vocals)]"
+                  : "border-transparent text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              } disabled:opacity-40`}
+            >
+              <VocalsIcon className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Formant</span>
+            </button>
           </div>
         </div>
 
-        {/* Right: DSP Switches + Metronome */}
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            disabled={!hasTrack}
-            aria-pressed={drumsLocked}
-            onClick={onToggleDrumsLock}
-            title="Keep drums locked at 0 semitones when transposing the song key"
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
-              drumsLocked
-                ? "border-amber-500/50 bg-amber-500/15 text-amber-300"
-                : "border-slate-700/80 bg-slate-900 text-slate-400 hover:text-slate-200"
-            } disabled:opacity-40`}
-          >
-            <Drum className="h-3.5 w-3.5" aria-hidden="true" />
-            Drums 0 st
-          </button>
-
-          <button
-            type="button"
-            disabled={!hasTrack}
-            aria-pressed={vocalFormantPreserve}
-            onClick={onToggleVocalFormant}
-            title="Preserve natural vocal formants when shifting pitch"
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
-              vocalFormantPreserve
-                ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-300"
-                : "border-slate-700/80 bg-slate-900 text-slate-400 hover:text-slate-200"
-            } disabled:opacity-40`}
-          >
-            <Mic2 className="h-3.5 w-3.5" aria-hidden="true" />
-            Formants
-          </button>
-
-          {/* Metronome Toggle + Volume */}
-          <div className="flex items-center gap-1.5 rounded-lg border border-slate-800 bg-[#090c14] px-2 py-1">
+        {/* Right: Metronome + Master Output */}
+        <div className="flex shrink-0 items-center gap-2">
+          {/* Metronome toggle + progressive-disclosure gain slider */}
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               disabled={!hasTrack}
               aria-pressed={metronomeEnabled}
               onClick={onToggleMetronome}
-              title="Toggle beat-synced metronome click (M)"
-              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold transition ${
+              title="Toggle beat-grid metronome (M)"
+              className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${
                 metronomeEnabled
-                  ? "bg-cyan-400/20 text-cyan-300 border border-cyan-400/50"
-                  : "border border-transparent text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+                  ? "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
               } disabled:opacity-40`}
             >
-              <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <MetronomeIcon className="h-3.5 w-3.5" />
               Click
             </button>
-            <label htmlFor="metronome-gain" className="sr-only">
-              Metronome click volume
-            </label>
-            <input
-              id="metronome-gain"
-              type="range"
-              min={0}
-              max={1}
-              step={0.05}
-              value={metronomeGain}
+
+            {metronomeEnabled && (
+              <>
+                <label htmlFor="metronome-gain-slider" className="sr-only">
+                  Metronome volume
+                </label>
+                <input
+                  id="metronome-gain-slider"
+                  type="range"
+                  min={0}
+                  max={2}
+                  step={0.05}
+                  value={metronomeGain}
+                  aria-valuetext={`${Math.round(metronomeGain * 100)}%`}
+                  disabled={!hasTrack}
+                  style={
+                    {
+                      "--range-fill": "var(--accent)",
+                      "--range-pct": `${metroPct.toFixed(1)}%`,
+                    } as CSSProperties
+                  }
+                  onChange={(e) =>
+                    onMetronomeGainChange(Number(e.target.value))
+                  }
+                  title={`Metronome volume: ${Math.round(metronomeGain * 100)}%`}
+                  className="studio-range w-14"
+                />
+              </>
+            )}
+          </div>
+
+          <div
+            className="h-5 w-px bg-[var(--border-subtle)]"
+            aria-hidden="true"
+          />
+
+          {/* Master volume + compact stereo output meter */}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
               disabled={!hasTrack}
-              onChange={(e) => onMetronomeGainChange(Number(e.target.value))}
-              title={`Metronome volume: ${Math.round(metronomeGain * 100)}%`}
-              className="studio-slider w-14"
-            />
+              onClick={() => onMasterGainChange(1.0)}
+              aria-label="Reset master gain to 100%"
+              title={`Master: ${Math.round(masterGain * 100)}% (click to reset)`}
+              className="text-[var(--text-secondary)] transition hover:text-[var(--text-primary)] disabled:opacity-40"
+            >
+              <VolumeIcon className="h-4 w-4" />
+            </button>
+            <div className="flex w-20 flex-col gap-1">
+              <label htmlFor="master-gain-slider" className="sr-only">
+                Master volume
+              </label>
+              <input
+                id="master-gain-slider"
+                type="range"
+                min={0}
+                max={2}
+                step={0.01}
+                value={masterGain}
+                aria-valuetext={`${Math.round(masterGain * 100)}%`}
+                disabled={!hasTrack}
+                style={
+                  {
+                    "--range-fill": "var(--text-primary)",
+                    "--range-pct": `${masterPct.toFixed(1)}%`,
+                  } as CSSProperties
+                }
+                onChange={(e) => onMasterGainChange(Number(e.target.value))}
+                onDoubleClick={() => onMasterGainChange(1.0)}
+                className="studio-range h-4"
+              />
+              <div className="flex flex-col gap-[2px]" aria-hidden="true">
+                <div className="h-[2.5px] w-full overflow-hidden rounded-full bg-[var(--bg-recessed)]">
+                  <div
+                    ref={masterMeterLRef}
+                    className="h-full w-full origin-left rounded-full bg-[var(--ok)]"
+                    style={{ transform: "scaleX(0)" }}
+                  />
+                </div>
+                <div className="h-[2.5px] w-full overflow-hidden rounded-full bg-[var(--bg-recessed)]">
+                  <div
+                    ref={masterMeterRRef}
+                    className="h-full w-full origin-left rounded-full bg-[var(--ok)]"
+                    style={{ transform: "scaleX(0)" }}
+                  />
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </div>

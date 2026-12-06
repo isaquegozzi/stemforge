@@ -86,9 +86,7 @@ function buildDemoPeaks(
   return { framesPerBucket, min, max };
 }
 
-export function createDemoTrack(
-  title = "Midnight Session (Interactive Preview)",
-): TrackLoadedDto {
+export function createDemoTrack(title = "Midnight Session"): TrackLoadedDto {
   const sampleRate = 44_100;
   const durationSecs = 32.0;
   const frames = Math.round(sampleRate * durationSecs);

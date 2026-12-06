@@ -12,10 +12,9 @@ export interface StemVisualMeta {
   readonly index: 0 | 1 | 2 | 3;
   readonly label: string;
   readonly shortLabel: string;
-  readonly color: string;
-  readonly glow: string;
-  readonly mutedColor: string;
-  readonly badgeBg: string;
+  readonly cssVar: string;
+  readonly darkColor: string;
+  readonly lightColor: string;
   readonly exportTarget: ExportTargetDto;
 }
 
@@ -30,10 +29,9 @@ export const STEM_META: readonly [
     index: 0,
     label: "Drums",
     shortLabel: "DRM",
-    color: "#f59e0b",
-    glow: "#fbbf24",
-    mutedColor: "rgba(245, 158, 11, 0.22)",
-    badgeBg: "rgba(245, 158, 11, 0.16)",
+    cssVar: "var(--stem-drums)",
+    darkColor: "#e8922a",
+    lightColor: "#c97312",
     exportTarget: "drums",
   },
   {
@@ -41,10 +39,9 @@ export const STEM_META: readonly [
     index: 1,
     label: "Bass",
     shortLabel: "BAS",
-    color: "#a855f7",
-    glow: "#c084fc",
-    mutedColor: "rgba(168, 85, 247, 0.22)",
-    badgeBg: "rgba(168, 85, 247, 0.16)",
+    cssVar: "var(--stem-bass)",
+    darkColor: "#4c8df6",
+    lightColor: "#2563eb",
     exportTarget: "bass",
   },
   {
@@ -52,10 +49,9 @@ export const STEM_META: readonly [
     index: 2,
     label: "Other",
     shortLabel: "OTH",
-    color: "#22d3ee",
-    glow: "#67e8f9",
-    mutedColor: "rgba(34, 211, 238, 0.22)",
-    badgeBg: "rgba(34, 211, 238, 0.16)",
+    cssVar: "var(--stem-other)",
+    darkColor: "#9678f2",
+    lightColor: "#6d4cd4",
     exportTarget: "other",
   },
   {
@@ -63,10 +59,9 @@ export const STEM_META: readonly [
     index: 3,
     label: "Vocals",
     shortLabel: "VOX",
-    color: "#10b981",
-    glow: "#34d399",
-    mutedColor: "rgba(16, 185, 129, 0.22)",
-    badgeBg: "rgba(16, 185, 129, 0.16)",
+    cssVar: "var(--stem-vocals)",
+    darkColor: "#1ec492",
+    lightColor: "#0d946b",
     exportTarget: "vocals",
   },
 ] as const;

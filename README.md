@@ -1,17 +1,33 @@
+<p align="center">
+  <img src="apps/stemforge-desktop/public/logo.svg" alt="StemForge Logo" width="64" height="64" />
+</p>
+
 # StemForge
 
 **100% local, open-source, cross-platform AI stem separation, lock-free real-time mixer, pitch/tempo practice workstation, and stem-aware chord & inversion detector.**
 
 [![CI](https://github.com/isaquegozzi/stemforge/actions/workflows/ci.yml/badge.svg)](https://github.com/isaquegozzi/stemforge/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-cyan.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-F25F3A.svg)](LICENSE)
 [![Rust 2024](https://img.shields.io/badge/Rust-2024%20Edition-orange.svg)](Cargo.toml)
-[![Tauri 2](https://img.shields.io/badge/Desktop-Tauri%202%20%2B%20React%2019-24c8db.svg)](apps/stemforge-desktop)
+[![Tauri 2](https://img.shields.io/badge/Desktop-Tauri%202%20%2B%20React%2019-18B888.svg)](apps/stemforge-desktop)
 
 > The free, offline, zero-friction alternative to **Moises.ai + Chordify** — built in Rust with **zero Python**, **zero `ffmpeg`**, **zero cloud uploads**, and **zero monthly subscriptions**.
 
 <p align="center">
-  <img src="docs/assets/stemforge-desktop.png" alt="StemForge Desktop Workstation — 4-stem Canvas waveforms, stem-aware slash-chord timeline, 60fps stereo peak meters, A–B loop, and pitch/tempo practice bar" width="100%" />
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/stemforge-desktop-light.png" />
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/stemforge-desktop.png" />
+    <img src="docs/assets/stemforge-desktop.png" alt="StemForge Desktop Workstation — 4-stem aligned track headers & waveforms, stem-aware slash-chord timeline, live stereo peak meters, A–B loop, and pitch/tempo practice dock in Dark and Light themes" width="100%" />
+  </picture>
 </p>
+
+<details>
+  <summary>View both Dark &amp; Light Studio Themes</summary>
+  <br />
+  <img src="docs/assets/stemforge-desktop.png" alt="StemForge Dark Mode" width="100%" />
+  <br /><br />
+  <img src="docs/assets/stemforge-desktop-light.png" alt="StemForge Light Mode" width="100%" />
+</details>
 
 ---
 
@@ -145,7 +161,7 @@ cargo test --workspace --all-features
 cargo run --release -p stemforge-desktop
 ```
 
-> **Linux Wayland / NVIDIA note:** StemForge automatically sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` at startup on Linux to avoid WebKitGTK DMA-BUF blank-window regressions on Wayland/NVIDIA systems (override with `STEMFORGE_ALLOW_DMABUF=1`).
+> **Linux Wayland / GPU note:** StemForge uses hardware-accelerated WebKitGTK DMA-BUF compositing by default for smooth 60–144 fps playback. On older GPUs or legacy WebKitGTK (< 2.46) experiencing blank windows, run with `STEMFORGE_DISABLE_DMABUF=1`.
 
 ---
 

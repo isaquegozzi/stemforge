@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <!-- StemForge transparent geometric brand mark: 4 separated stem bars forged by a diagonal harmonic split -->
+  <defs>
+    <linearGradient id="sf-mark-accent" x1="10" y1="8" x2="54" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F25F3A" />
+      <stop offset="100%" stop-color="#D94624" />
+    </linearGradient>
+  </defs>
+  <!-- Stem 1 (Drums — short rhythmic transient) -->
+  <rect x="8" y="24" width="8.5" height="24" rx="4.25" fill="#E8922A" />
+  <!-- Stem 2 (Bass — deep foundation) -->
+  <rect x="21" y="14" width="8.5" height="38" rx="4.25" fill="#3B82F6" />
+  <!-- Stem 3 (Other — tall harmonic core) -->
+  <rect x="34.5" y="8" width="8.5" height="48" rx="4.25" fill="url(#sf-mark-accent)" />
+  <!-- Stem 4 (Vocals — expressive upper contour) -->
+  <rect x="47.5" y="18" width="8.5" height="30" rx="4.25" fill="#18B888" />
+  <!-- Precision diagonal forge slash cutting cleanly across the 4 stems -->
+  <path d="M5 42.5L59 21.5" stroke="#0E0E10" stroke-opacity="0.32" stroke-width="3.2" stroke-linecap="round" />
+</svg>

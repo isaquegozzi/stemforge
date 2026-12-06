@@ -1,5 +1,4 @@
 import { useEffect, useRef } from "react";
-import { Edit3, Music2, Play } from "lucide-react";
 import {
   formatChordParts,
   formatChordSymbol,
@@ -7,6 +6,7 @@ import {
   formatTimecode,
 } from "../chords";
 import type { ChordEvent, PitchClass } from "../types";
+import { PlayIcon } from "./Icons";
 
 interface ChordLaneProps {
   chords: readonly ChordEvent[];
@@ -37,11 +37,11 @@ export function ChordLane({
 }: ChordLaneProps) {
   const activeTileRef = useRef<HTMLDivElement | null>(null);
 
-  // Smoothly keep the active chord visible in the strip whenever the chord index changes
+  // Keep active chord centered without spawning continuous smooth-scroll compositor animations
   useEffect(() => {
     if (activeChordIndex >= 0 && activeTileRef.current) {
       activeTileRef.current.scrollIntoView({
-        behavior: "smooth",
+        behavior: "auto",
         inline: "center",
         block: "nearest",
       });
@@ -63,24 +63,23 @@ export function ChordLane({
 
   return (
     <section
-      aria-label="Chord progression timeline"
-      className="flex shrink-0 items-stretch gap-3 rounded-xl border border-slate-800/80 bg-[#131826] p-3"
+      aria-label="Chord progression"
+      className="flex shrink-0 items-stretch border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]"
     >
-      {/* Active Chord Hero Readout */}
-      <div className="flex w-56 shrink-0 flex-col justify-between rounded-lg border border-slate-800/90 bg-[#090c14] px-3.5 py-2.5">
+      {/* Active Chord Summary (matches StemMixer 228px column width for strict studio grid alignment!) */}
+      <div className="flex w-[228px] shrink-0 flex-col justify-between border-r border-[var(--border-subtle)] px-3.5 py-2.5">
         <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
-            <Music2 className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
-            Now Playing
+          <span className="text-[10px] font-semibold tracking-[0.08em] text-[var(--text-muted)] uppercase">
+            Chord
           </span>
           <button
             type="button"
             aria-pressed={preferFlats}
             onClick={onTogglePreferFlats}
-            title="Toggle sharp (#) vs flat (♭) enharmonic spelling"
-            className="rounded-md border border-slate-700/80 bg-slate-900 px-2 py-0.5 text-[11px] font-semibold text-slate-300 transition hover:border-cyan-400/60 hover:text-cyan-300"
+            title="Toggle sharp (#) vs flat (♭) spelling"
+            className="rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
           >
-            {preferFlats ? "♭ Flats" : "# Sharps"}
+            {preferFlats ? "♭ Flat" : "# Sharp"}
           </button>
         </div>
 
@@ -89,77 +88,55 @@ export function ChordLane({
             <button
               type="button"
               onClick={() => onEditChord(activeChordIndex)}
-              className="group flex items-baseline gap-0.5 rounded-md px-1 -mx-1 text-left transition hover:bg-slate-800/60"
+              className="flex items-baseline rounded px-1 -mx-1 text-left transition hover:bg-[var(--bg-hover)]"
               title="Click to edit active chord"
             >
-              <span className="text-3xl font-bold tracking-tight text-slate-50">
+              <span className="text-[28px] leading-none font-bold tracking-tight text-[var(--text-primary)]">
                 {activeParts.rootText}
               </span>
               {activeParts.suffixText && (
-                <span className="text-xl font-semibold text-slate-300">
+                <span className="text-lg leading-none font-medium text-[var(--text-secondary)]">
                   {activeParts.suffixText}
                 </span>
               )}
               {activeParts.bassText && (
-                <span className="text-2xl font-bold text-cyan-400">
+                <span className="text-2xl leading-none font-bold text-[var(--accent)]">
                   /{activeParts.bassText}
                 </span>
               )}
-              <Edit3
-                className="ml-2 h-3.5 w-3.5 self-center text-slate-500 opacity-0 transition group-hover:opacity-100"
-                aria-hidden="true"
-              />
             </button>
           ) : (
-            <span className="text-3xl font-bold tracking-tight text-slate-600">
+            <span className="text-2xl leading-none font-semibold text-[var(--text-muted)]">
               —
             </span>
           )}
 
           {activeChord?.user_edited && (
-            <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300 border border-amber-500/30">
+            <span className="rounded bg-[var(--warn-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--warn)]">
               Edited
             </span>
           )}
         </div>
 
-        <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
-          <span className="truncate font-medium text-slate-300">
-            Key:{" "}
-            <strong className="font-semibold text-cyan-300">{keyLabel}</strong>
+        <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-secondary)]">
+          <span className="truncate font-medium text-[var(--text-primary)]">
+            {keyLabel}
           </span>
-          <span className="font-mono-tabular shrink-0 text-slate-400">
+          <span className="font-mono-tabular shrink-0 text-[var(--text-muted)]">
             {effectiveBpm.toFixed(1)} BPM
           </span>
         </div>
       </div>
 
-      {/* Synchronized Horizontal Chord Timeline */}
-      <div className="flex min-w-0 flex-1 flex-col justify-between gap-1.5">
-        <div className="flex items-center justify-between text-[11px] text-slate-400">
-          <span>
-            Chord Timeline{" "}
-            <span className="text-slate-500">
-              (click any chord to correct root, quality, or slash bass)
-            </span>
-          </span>
-          <span className="font-mono-tabular text-slate-500">
-            {chords.length} {chords.length === 1 ? "chord" : "chords"}
-            {pitchSemitones !== 0 && (
-              <span className="ml-2 text-cyan-400">
-                Transposed {pitchSemitones > 0 ? `+${pitchSemitones}` : pitchSemitones} st
-              </span>
-            )}
-          </span>
-        </div>
-
-        <div className="flex items-stretch gap-2 overflow-x-auto pb-1">
-          {chords.length === 0 ? (
-            <div className="flex h-[68px] w-full items-center justify-center rounded-lg border border-dashed border-slate-800 text-xs text-slate-500">
-              No chord events detected for this track.
-            </div>
-          ) : (
-            chords.map((chord, idx) => {
+      {/* Horizontal Synchronized Chord Ribbon */}
+      <div className="flex min-w-0 flex-1 items-center overflow-x-auto px-3 py-2">
+        {chords.length === 0 ? (
+          <div className="flex h-14 w-full items-center justify-center text-xs text-[var(--text-muted)]">
+            No chord events detected.
+          </div>
+        ) : (
+          <div className="flex items-stretch gap-1.5">
+            {chords.map((chord, idx) => {
               const isActive = idx === activeChordIndex;
               const isPast = activeChordIndex >= 0 && idx < activeChordIndex;
               const parts = formatChordParts(
@@ -173,19 +150,19 @@ export function ChordLane({
                 preferFlats,
               );
               const dur = Math.max(0.5, chord.end_sec - chord.start_sec);
-              const minWidthPx = Math.min(180, Math.max(82, Math.round(dur * 38)));
+              const minWidthPx = Math.min(168, Math.max(76, Math.round(dur * 34)));
 
               return (
                 <div
                   key={`${idx}-${chord.start_sec}`}
                   ref={isActive ? activeTileRef : null}
                   style={{ minWidth: `${minWidthPx}px` }}
-                  className={`group relative flex shrink-0 flex-col justify-between rounded-lg border transition ${
+                  className={`group relative flex shrink-0 flex-col justify-between rounded-lg border transition-colors ${
                     isActive
-                      ? "border-cyan-400 bg-cyan-500/12 shadow-[0_0_20px_rgba(34,211,238,0.16)]"
+                      ? "border-[var(--accent-border)] bg-[var(--accent-soft)]"
                       : isPast
-                        ? "border-slate-800/70 bg-[#0d111d] opacity-70 hover:opacity-100 hover:border-slate-700"
-                        : "border-slate-800 bg-[#0f1422] hover:border-slate-600"
+                        ? "border-transparent bg-[var(--bg-elevated)] opacity-60 hover:border-[var(--border-subtle)] hover:opacity-100"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--border-strong)]"
                   }`}
                 >
                   <button
@@ -194,54 +171,50 @@ export function ChordLane({
                     aria-label={`Edit chord ${fullSymbol} at ${formatTimecode(chord.start_sec)}`}
                     className="flex flex-1 flex-col items-start justify-between px-2.5 py-2 text-left"
                   >
-                    <div className="flex w-full items-center justify-between gap-1.5">
-                      <span className="font-mono-tabular text-[10px] text-slate-400">
+                    <div className="flex w-full items-center justify-between gap-1">
+                      <span className="font-mono-tabular text-[10px] text-[var(--text-muted)]">
                         {formatTimecode(chord.start_sec).split(".")[0] ?? "00:00"}
                       </span>
                       {chord.user_edited && (
                         <span
-                          className="h-1.5 w-1.5 rounded-full bg-amber-400"
-                          title="Manually edited chord"
+                          className="h-1.5 w-1.5 rounded-full bg-[var(--warn)]"
+                          title="Manually edited"
                         />
                       )}
                     </div>
 
                     <div className="mt-1 flex items-baseline">
-                      <span
-                        className={`text-lg font-bold tracking-tight ${
-                          isActive ? "text-white" : "text-slate-100"
-                        }`}
-                      >
+                      <span className="text-[17px] leading-tight font-bold tracking-tight text-[var(--text-primary)]">
                         {parts.rootText}
                       </span>
                       {parts.suffixText && (
-                        <span className="text-sm font-medium text-slate-300">
+                        <span className="text-[13px] font-medium text-[var(--text-secondary)]">
                           {parts.suffixText}
                         </span>
                       )}
                       {parts.bassText && (
-                        <span className="text-base font-bold text-cyan-400">
+                        <span className="text-[15px] font-bold text-[var(--accent)]">
                           /{parts.bassText}
                         </span>
                       )}
                     </div>
                   </button>
 
-                  {/* Sibling seek button (never nested inside edit button) */}
+                  {/* Sibling jump button (never nested inside edit button) */}
                   <button
                     type="button"
                     onClick={() => onSeekToSec(chord.start_sec)}
                     aria-label={`Seek to ${fullSymbol} at ${formatTimecode(chord.start_sec)}`}
-                    title="Jump playhead to this chord"
-                    className="absolute right-1 bottom-1 rounded p-1 text-slate-500 opacity-0 transition hover:bg-slate-800 hover:text-cyan-300 group-hover:opacity-100 focus-visible:opacity-100"
+                    title="Jump playhead here"
+                    className="absolute right-1 bottom-1 rounded p-1 text-[var(--text-muted)] opacity-0 transition hover:bg-[var(--bg-hover)] hover:text-[var(--accent)] group-hover:opacity-100 focus-visible:opacity-100"
                   >
-                    <Play className="h-3 w-3" aria-hidden="true" />
+                    <PlayIcon className="h-2.5 w-2.5" />
                   </button>
                 </div>
               );
-            })
-          )}
-        </div>
+            })}
+          </div>
+        )}
       </div>
     </section>
   );

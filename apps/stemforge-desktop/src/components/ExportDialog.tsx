@@ -1,12 +1,19 @@
-import { useEffect, useId, useRef, useState } from "react";
-import { Download, Loader2, X } from "lucide-react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+} from "react";
 import { formatTimecode } from "../chords";
 import {
   STEM_META,
   type ExportFormat,
   type ExportTargetDto,
   type LoopRegionState,
+  type StemKind,
 } from "../types";
+import { CloseIcon, ExportIcon, StemIcon } from "./Icons";
 
 interface ExportDialogProps {
   open: boolean;
@@ -25,19 +32,22 @@ const TARGET_OPTIONS: ReadonlyArray<{
   value: ExportTargetDto;
   label: string;
   desc: string;
-  dotColor: string;
+  stemKind: StemKind | null;
+  colorVar: string;
 }> = [
   {
     value: "mix",
     label: "Full Mix",
     desc: "Active faders, mute/solo, speed & pitch",
-    dotColor: "#e2e8f0",
+    stemKind: null,
+    colorVar: "var(--accent)",
   },
   ...STEM_META.map((m) => ({
     value: m.exportTarget,
     label: m.label,
-    desc: `Isolated ${m.label.toLowerCase()} stem`,
-    dotColor: m.color,
+    desc: `Isolated ${m.label.toLowerCase()}`,
+    stemKind: m.kind,
+    colorVar: m.cssVar,
   })),
 ];
 
@@ -48,18 +58,18 @@ const FORMAT_OPTIONS: ReadonlyArray<{
 }> = [
   {
     value: "Wav32Float",
-    label: "WAV 32-bit Float",
-    detail: "Maximum headroom for DAWs",
+    label: "WAV 32-bit",
+    detail: "Float headroom",
   },
   {
     value: "Wav24Pcm",
-    label: "WAV 24-bit PCM",
-    detail: "Studio mastering standard",
+    label: "WAV 24-bit",
+    detail: "Studio PCM",
   },
   {
     value: "Flac16",
-    label: "FLAC 16-bit Lossless",
-    detail: "Compact lossless archive",
+    label: "FLAC 16-bit",
+    detail: "Lossless compact",
   },
 ];
 
@@ -72,6 +82,7 @@ export function ExportDialog({
   onExport,
 }: ExportDialogProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const pointerDownOnBackdropRef = useRef(false);
   const titleId = useId();
   const loopCheckboxId = useId();
 
@@ -107,6 +118,35 @@ export function ExportDialog({
     onClose();
   };
 
+  // Light-dismiss fallback for engines without native `<dialog closedby>`
+  const handleDialogPointerDown = (e: ReactMouseEvent<HTMLDialogElement>) => {
+    pointerDownOnBackdropRef.current = e.target === dialogRef.current;
+  };
+
+  const handleDialogClick = (e: ReactMouseEvent<HTMLDialogElement>) => {
+    const dialog = dialogRef.current;
+    const startedOnBackdrop = pointerDownOnBackdropRef.current;
+    pointerDownOnBackdropRef.current = false;
+    if (
+      !dialog ||
+      exporting ||
+      !startedOnBackdrop ||
+      "closedBy" in HTMLDialogElement.prototype ||
+      e.target !== dialog
+    ) {
+      return;
+    }
+    const rect = dialog.getBoundingClientRect();
+    const inside =
+      rect.top <= e.clientY &&
+      e.clientY <= rect.top + rect.height &&
+      rect.left <= e.clientX &&
+      e.clientX <= rect.left + rect.width;
+    if (!inside) {
+      dialog.close();
+    }
+  };
+
   const handleSubmit = async () => {
     if (exporting) {
       return;
@@ -132,7 +172,10 @@ export function ExportDialog({
   return (
     <dialog
       ref={dialogRef}
+      {...({ closedby: exporting ? "none" : "any" } as Record<string, string>)}
       aria-labelledby={titleId}
+      onPointerDown={handleDialogPointerDown}
+      onClick={handleDialogClick}
       onCancel={(e) => {
         if (exporting) {
           e.preventDefault();
@@ -142,12 +185,15 @@ export function ExportDialog({
     >
       <div className="flex flex-col">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3.5">
-          <div>
-            <h1 id={titleId} className="text-base font-bold text-slate-100">
+        <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 py-4">
+          <div className="min-w-0">
+            <h1
+              id={titleId}
+              className="text-[15px] font-semibold text-[var(--text-primary)]"
+            >
               Export Audio
             </h1>
-            <p className="mt-0.5 max-w-[380px] truncate text-xs text-slate-400">
+            <p className="mt-0.5 truncate text-xs text-[var(--text-muted)]">
               {trackTitle}
             </p>
           </div>
@@ -156,30 +202,30 @@ export function ExportDialog({
             disabled={exporting}
             onClick={() => dialogRef.current?.close()}
             aria-label="Close export dialog"
-            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-slate-100 disabled:opacity-40"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-40"
           >
-            <X className="h-4 w-4" aria-hidden="true" />
+            <CloseIcon className="h-4 w-4" />
           </button>
         </div>
 
         {/* Body */}
-        <div className="space-y-4 p-5">
+        <div className="space-y-5 p-5">
           {/* Export Target */}
           <fieldset>
-            <legend className="mb-2 text-xs font-semibold text-slate-300">
-              Export Target
+            <legend className="mb-2 text-[11px] font-semibold text-[var(--text-secondary)]">
+              Source
             </legend>
-            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+            <div className="grid grid-cols-2 gap-1.5">
               {TARGET_OPTIONS.map((opt) => {
                 const selected = target === opt.value;
                 return (
                   <label
                     key={opt.value}
-                    className={`flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 transition has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-cyan-400 ${
+                    className={`flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2.5 transition has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--accent)] ${
                       selected
-                        ? "border-cyan-400 bg-cyan-400/12"
-                        : "border-slate-800 bg-[#0c101b] hover:border-slate-600"
-                    } ${opt.value === "mix" ? "sm:col-span-2" : ""}`}
+                        ? "border-[var(--accent-border)] bg-[var(--accent-soft)]"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--border-strong)]"
+                    } ${opt.value === "mix" ? "col-span-2" : ""}`}
                   >
                     <input
                       type="radio"
@@ -191,15 +237,23 @@ export function ExportDialog({
                       className="sr-only"
                     />
                     <span
-                      className="h-2.5 w-2.5 shrink-0 rounded-full"
-                      style={{ backgroundColor: opt.dotColor }}
-                      aria-hidden="true"
-                    />
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md"
+                      style={{
+                        color: opt.colorVar,
+                        backgroundColor: `color-mix(in srgb, ${opt.colorVar} 14%, transparent)`,
+                      }}
+                    >
+                      {opt.stemKind ? (
+                        <StemIcon kind={opt.stemKind} className="h-3.5 w-3.5" />
+                      ) : (
+                        <ExportIcon className="h-3.5 w-3.5" />
+                      )}
+                    </span>
                     <span className="min-w-0">
-                      <span className="block text-xs font-semibold text-slate-100">
+                      <span className="block text-xs font-semibold text-[var(--text-primary)]">
                         {opt.label}
                       </span>
-                      <span className="block truncate text-[11px] text-slate-400">
+                      <span className="block truncate text-[11px] text-[var(--text-muted)]">
                         {opt.desc}
                       </span>
                     </span>
@@ -211,19 +265,19 @@ export function ExportDialog({
 
           {/* Format Selection */}
           <fieldset>
-            <legend className="mb-2 text-xs font-semibold text-slate-300">
-              Audio Format
+            <legend className="mb-2 text-[11px] font-semibold text-[var(--text-secondary)]">
+              Format
             </legend>
-            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+            <div className="grid grid-cols-3 gap-1.5">
               {FORMAT_OPTIONS.map((opt) => {
                 const selected = format === opt.value;
                 return (
                   <label
                     key={opt.value}
-                    className={`flex cursor-pointer flex-col rounded-lg border px-3 py-2 transition has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-cyan-400 ${
+                    className={`flex cursor-pointer flex-col rounded-lg border px-3 py-2 transition has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--accent)] ${
                       selected
-                        ? "border-cyan-400 bg-cyan-400/12"
-                        : "border-slate-800 bg-[#0c101b] hover:border-slate-600"
+                        ? "border-[var(--accent-border)] bg-[var(--accent-soft)]"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--border-strong)]"
                     }`}
                   >
                     <input
@@ -235,10 +289,10 @@ export function ExportDialog({
                       onChange={() => setFormat(opt.value)}
                       className="sr-only"
                     />
-                    <span className="text-xs font-semibold text-slate-100">
+                    <span className="text-xs font-semibold text-[var(--text-primary)]">
                       {opt.label}
                     </span>
-                    <span className="mt-0.5 text-[10px] text-slate-400">
+                    <span className="mt-0.5 text-[10px] text-[var(--text-muted)]">
                       {opt.detail}
                     </span>
                   </label>
@@ -248,42 +302,41 @@ export function ExportDialog({
           </fieldset>
 
           {/* A-B Loop Range Option */}
-          <div className="rounded-lg border border-slate-800 bg-[#090c14] px-3.5 py-2.5">
-            <label
-              htmlFor={loopCheckboxId}
-              className={`flex items-center gap-2.5 text-xs ${
-                hasValidLoop
-                  ? "cursor-pointer text-slate-200"
-                  : "cursor-not-allowed text-slate-500"
-              }`}
-            >
-              <input
-                id={loopCheckboxId}
-                type="checkbox"
-                checked={hasValidLoop && includeLoopOnly}
-                disabled={!hasValidLoop || exporting}
-                onChange={(e) => setIncludeLoopOnly(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-600"
-              />
-              <span>
-                <span className="font-semibold">Export A–B Loop Only</span>
-                <span className="font-mono-tabular ml-2 text-[11px] text-slate-400">
-                  {hasValidLoop
-                    ? `${formatTimecode(loopStartSec)} – ${formatTimecode(loopEndSec)}`
-                    : "(set a loop region first)"}
-                </span>
+          <label
+            htmlFor={loopCheckboxId}
+            className={`flex items-center gap-2.5 rounded-lg bg-[var(--bg-elevated)] px-3.5 py-2.5 text-xs ${
+              hasValidLoop
+                ? "cursor-pointer text-[var(--text-primary)]"
+                : "cursor-not-allowed text-[var(--text-muted)]"
+            }`}
+          >
+            <input
+              id={loopCheckboxId}
+              type="checkbox"
+              checked={hasValidLoop && includeLoopOnly}
+              disabled={!hasValidLoop || exporting}
+              onChange={(e) => setIncludeLoopOnly(e.target.checked)}
+              style={{ accentColor: "var(--accent)" }}
+              className="h-4 w-4 rounded"
+            />
+            <span>
+              <span className="font-medium">Export A–B loop only</span>
+              <span className="font-mono-tabular ml-2 text-[11px] text-[var(--text-muted)]">
+                {hasValidLoop
+                  ? `${formatTimecode(loopStartSec)} – ${formatTimecode(loopEndSec)}`
+                  : "no loop range set"}
               </span>
-            </label>
-          </div>
+            </span>
+          </label>
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-end gap-2 border-t border-slate-800 bg-[#0e1320] px-5 py-3.5">
+        <div className="flex items-center justify-end gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-5 py-3.5">
           <button
             type="button"
             disabled={exporting}
             onClick={() => dialogRef.current?.close()}
-            className="rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-slate-300 transition hover:border-slate-500 hover:text-white disabled:opacity-40"
+            className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] disabled:opacity-40"
           >
             Cancel
           </button>
@@ -292,22 +345,10 @@ export function ExportDialog({
             autoFocus
             disabled={exporting}
             onClick={() => void handleSubmit()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-400 px-4 py-1.5 text-xs font-bold text-slate-950 transition hover:bg-cyan-300 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 py-1.5 text-xs font-semibold text-[var(--accent-contrast)] transition hover:bg-[var(--accent-hover)] disabled:opacity-50"
           >
-            {exporting ? (
-              <>
-                <Loader2
-                  className="h-3.5 w-3.5 animate-spin"
-                  aria-hidden="true"
-                />
-                Rendering...
-              </>
-            ) : (
-              <>
-                <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                Choose Destination &amp; Export
-              </>
-            )}
+            <ExportIcon className="h-3.5 w-3.5" />
+            {exporting ? "Rendering..." : "Choose File & Export"}
           </button>
         </div>
       </div>

@@ -1,8 +1,13 @@
-import { useEffect, useId, useRef, useState } from "react";
-import { RotateCcw, X } from "lucide-react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+} from "react";
 import {
   QUALITY_LABELS,
-  formatChordSymbol,
+  formatChordParts,
   formatTimecode,
   pitchClassName,
 } from "../chords";
@@ -13,6 +18,7 @@ import {
   type ChordQuality,
   type PitchClass,
 } from "../types";
+import { CloseIcon, ResetIcon } from "./Icons";
 
 interface ChordEditDialogProps {
   open: boolean;
@@ -41,6 +47,7 @@ export function ChordEditDialog({
   onRevert,
 }: ChordEditDialogProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const pointerDownOnBackdropRef = useRef(false);
   const titleId = useId();
 
   const [root, setRoot] = useState<PitchClass | null>("C");
@@ -48,7 +55,6 @@ export function ChordEditDialog({
   const [bass, setBass] = useState<PitchClass | null>(null);
   const [busy, setBusy] = useState(false);
 
-  // Sync draft state whenever a chord is selected
   useEffect(() => {
     if (open && chord) {
       setRoot(chord.root ?? "C");
@@ -58,7 +64,6 @@ export function ChordEditDialog({
     }
   }, [open, chord, chordIndex]);
 
-  // Open/close native <dialog> via showModal()
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) {
@@ -81,14 +86,42 @@ export function ChordEditDialog({
     onClose();
   };
 
+  // Light-dismiss fallback for engines without native `<dialog closedby>` (e.g. WebKitGTK/Safari)
+  const handleDialogPointerDown = (e: ReactMouseEvent<HTMLDialogElement>) => {
+    pointerDownOnBackdropRef.current = e.target === dialogRef.current;
+  };
+
+  const handleDialogClick = (e: ReactMouseEvent<HTMLDialogElement>) => {
+    const dialog = dialogRef.current;
+    const startedOnBackdrop = pointerDownOnBackdropRef.current;
+    pointerDownOnBackdropRef.current = false;
+    if (
+      !dialog ||
+      busy ||
+      !startedOnBackdrop ||
+      "closedBy" in HTMLDialogElement.prototype ||
+      e.target !== dialog
+    ) {
+      return;
+    }
+    const rect = dialog.getBoundingClientRect();
+    const inside =
+      rect.top <= e.clientY &&
+      e.clientY <= rect.top + rect.height &&
+      rect.left <= e.clientX &&
+      e.clientX <= rect.left + rect.width;
+    if (!inside) {
+      dialog.close();
+    }
+  };
+
   const previewChord = {
     root: quality === "NoChord" ? null : root,
     quality,
     bass: quality === "NoChord" ? null : bass,
   };
-
-  const originalPreview = formatChordSymbol(previewChord, 0, preferFlats);
-  const transposedPreview = formatChordSymbol(
+  const origParts = formatChordParts(previewChord, 0, preferFlats);
+  const shiftedParts = formatChordParts(
     previewChord,
     pitchSemitones,
     preferFlats,
@@ -126,7 +159,10 @@ export function ChordEditDialog({
   return (
     <dialog
       ref={dialogRef}
+      {...({ closedby: busy ? "none" : "any" } as Record<string, string>)}
       aria-labelledby={titleId}
+      onPointerDown={handleDialogPointerDown}
+      onClick={handleDialogClick}
       onCancel={(e) => {
         if (busy) {
           e.preventDefault();
@@ -136,63 +172,87 @@ export function ChordEditDialog({
     >
       <div className="flex flex-col">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3.5">
+        <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 py-4">
           <div>
-            <h1 id={titleId} className="text-base font-bold text-slate-100">
+            <h1
+              id={titleId}
+              className="text-[15px] font-semibold text-[var(--text-primary)]"
+            >
               Edit Chord
             </h1>
             {chord && (
-              <p className="font-mono-tabular mt-0.5 text-xs text-slate-400">
+              <p className="font-mono-tabular mt-0.5 text-[11px] text-[var(--text-muted)]">
                 {formatTimecode(chord.start_sec)} –{" "}
-                {formatTimecode(chord.end_sec)}
-                {" · "}
-                Confidence {Math.round(chord.confidence * 100)}%
+                {formatTimecode(chord.end_sec)} ·{" "}
+                {Math.round(chord.confidence * 100)}% confidence
               </p>
             )}
           </div>
-
           <button
             type="button"
             disabled={busy}
             onClick={() => dialogRef.current?.close()}
             aria-label="Close chord editor"
-            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-slate-100 disabled:opacity-40"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-40"
           >
-            <X className="h-4 w-4" aria-hidden="true" />
+            <CloseIcon className="h-4 w-4" />
           </button>
         </div>
 
         {/* Body */}
-        <div className="space-y-4 p-5">
+        <div className="space-y-5 p-5">
           {/* Live Symbol Preview */}
-          <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-[#090c14] px-4 py-3">
+          <div className="flex items-center justify-between rounded-xl bg-[var(--bg-elevated)] px-4 py-3">
             <div>
-              <span className="block text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
-                Chord Symbol (Original Pitch)
+              <span className="block text-[10px] font-semibold tracking-[0.08em] text-[var(--text-muted)] uppercase">
+                Base Pitch
               </span>
-              <span className="mt-0.5 block text-3xl font-bold tracking-tight text-white">
-                {originalPreview}
-              </span>
+              <div className="mt-1 flex items-baseline">
+                <span className="text-3xl font-bold tracking-tight text-[var(--text-primary)]">
+                  {origParts.rootText}
+                </span>
+                {origParts.suffixText && (
+                  <span className="text-xl font-medium text-[var(--text-secondary)]">
+                    {origParts.suffixText}
+                  </span>
+                )}
+                {origParts.bassText && (
+                  <span className="text-2xl font-bold text-[var(--accent)]">
+                    /{origParts.bassText}
+                  </span>
+                )}
+              </div>
             </div>
 
             {pitchSemitones !== 0 && (
               <div className="text-right">
-                <span className="block text-[10px] font-semibold tracking-wider text-cyan-400 uppercase">
-                  At{" "}
-                  {pitchSemitones > 0 ? `+${pitchSemitones}` : pitchSemitones}{" "}
+                <span className="block text-[10px] font-semibold tracking-[0.08em] text-[var(--accent)] uppercase">
+                  At {pitchSemitones > 0 ? `+${pitchSemitones}` : pitchSemitones}{" "}
                   st
                 </span>
-                <span className="mt-0.5 block text-2xl font-bold text-cyan-300">
-                  {transposedPreview}
-                </span>
+                <div className="mt-1 flex items-baseline justify-end">
+                  <span className="text-2xl font-bold text-[var(--text-primary)]">
+                    {shiftedParts.rootText}
+                  </span>
+                  {shiftedParts.suffixText && (
+                    <span className="text-base font-medium text-[var(--text-secondary)]">
+                      {shiftedParts.suffixText}
+                    </span>
+                  )}
+                  {shiftedParts.bassText && (
+                    <span className="text-xl font-bold text-[var(--accent)]">
+                      /{shiftedParts.bassText}
+                    </span>
+                  )}
+                </div>
               </div>
             )}
           </div>
 
           {/* Root Picker */}
           <div>
-            <span className="mb-1.5 block text-xs font-semibold text-slate-300">
-              Root Note
+            <span className="mb-2 block text-[11px] font-semibold text-[var(--text-secondary)]">
+              Root
             </span>
             <div className="grid grid-cols-6 gap-1.5">
               {PITCH_CLASSES.map((pc) => {
@@ -210,8 +270,8 @@ export function ChordEditDialog({
                     }}
                     className={`rounded-lg border py-1.5 text-xs font-semibold transition ${
                       selected
-                        ? "border-cyan-400 bg-cyan-400/20 text-cyan-200"
-                        : "border-slate-800 bg-[#0c101b] text-slate-300 hover:border-slate-600 hover:text-white"
+                        ? "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
                     }`}
                   >
                     {pitchClassName(pc, preferFlats)}
@@ -223,7 +283,7 @@ export function ChordEditDialog({
 
           {/* Quality Picker */}
           <div>
-            <span className="mb-1.5 block text-xs font-semibold text-slate-300">
+            <span className="mb-2 block text-[11px] font-semibold text-[var(--text-secondary)]">
               Quality
             </span>
             <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-6">
@@ -237,8 +297,8 @@ export function ChordEditDialog({
                     onClick={() => setQuality(q)}
                     className={`rounded-lg border py-1.5 text-xs font-semibold transition ${
                       selected
-                        ? "border-cyan-400 bg-cyan-400/20 text-cyan-200"
-                        : "border-slate-800 bg-[#0c101b] text-slate-300 hover:border-slate-600 hover:text-white"
+                        ? "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
                     }`}
                   >
                     {QUALITY_LABELS[q]}
@@ -250,10 +310,10 @@ export function ChordEditDialog({
 
           {/* Slash Bass Picker */}
           <div>
-            <span className="mb-1.5 block text-xs font-semibold text-slate-300">
-              Slash Bass Note{" "}
-              <span className="font-normal text-slate-500">
-                (e.g. C/E, G/B)
+            <span className="mb-2 block text-[11px] font-semibold text-[var(--text-secondary)]">
+              Slash Bass{" "}
+              <span className="font-normal text-[var(--text-muted)]">
+                (optional inversion, e.g. C/E)
               </span>
             </span>
             <div className="grid grid-cols-7 gap-1.5">
@@ -264,9 +324,9 @@ export function ChordEditDialog({
                 onClick={() => setBass(null)}
                 className={`rounded-lg border py-1.5 text-xs font-semibold transition ${
                   bass === null && quality !== "NoChord"
-                    ? "border-emerald-400/70 bg-emerald-500/15 text-emerald-200"
-                    : "border-slate-800 bg-[#0c101b] text-slate-400 hover:border-slate-600 hover:text-white"
-                } disabled:opacity-40`}
+                    ? "border-[var(--border-strong)] bg-[var(--bg-active)] text-[var(--text-primary)]"
+                    : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                } disabled:opacity-35`}
               >
                 Root
               </button>
@@ -281,9 +341,9 @@ export function ChordEditDialog({
                     onClick={() => setBass(pc === root ? null : pc)}
                     className={`rounded-lg border py-1.5 text-xs font-semibold transition ${
                       selected
-                        ? "border-cyan-400 bg-cyan-400/20 text-cyan-200"
-                        : "border-slate-800 bg-[#0c101b] text-slate-300 hover:border-slate-600 hover:text-white"
-                    } disabled:opacity-40`}
+                        ? "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                    } disabled:opacity-35`}
                   >
                     /{pitchClassName(pc, preferFlats)}
                   </button>
@@ -294,16 +354,16 @@ export function ChordEditDialog({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between gap-2 border-t border-slate-800 bg-[#0e1320] px-5 py-3.5">
+        <div className="flex items-center justify-between gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-5 py-3.5">
           <div>
             {chord?.user_edited && (
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => void handleRevert()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-semibold text-amber-300 transition hover:bg-amber-500/20 disabled:opacity-40"
+                className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[var(--warn)] transition hover:bg-[var(--warn-soft)] disabled:opacity-40"
               >
-                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                <ResetIcon className="h-3.5 w-3.5" />
                 Revert to Auto
               </button>
             )}
@@ -314,7 +374,7 @@ export function ChordEditDialog({
               type="button"
               disabled={busy}
               onClick={() => dialogRef.current?.close()}
-              className="rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-slate-300 transition hover:border-slate-500 hover:text-white"
+              className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] disabled:opacity-40"
             >
               Cancel
             </button>
@@ -323,9 +383,9 @@ export function ChordEditDialog({
               autoFocus
               disabled={busy}
               onClick={() => void handleSave()}
-              className="rounded-lg bg-cyan-400 px-4 py-1.5 text-xs font-bold text-slate-950 transition hover:bg-cyan-300 disabled:opacity-50"
+              className="rounded-lg bg-[var(--accent)] px-4 py-1.5 text-xs font-semibold text-[var(--accent-contrast)] transition hover:bg-[var(--accent-hover)] disabled:opacity-50"
             >
-              {busy ? "Saving..." : "Save Chord"}
+              {busy ? "Saving..." : "Apply"}
             </button>
           </div>
         </div>
