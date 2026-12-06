@@ -16,6 +16,7 @@ const RECV_RESPONSE_TIMEOUT: Duration = Duration::from_secs(30);
 const PER_READ_TIMEOUT: Duration = Duration::from_secs(30);
 const DOWNLOAD_CHUNK_BYTES: usize = 256 * 1024;
 const HASH_CHUNK_BYTES: usize = 64 * 1024;
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
 const LOW_RAM_THRESHOLD_BYTES: u64 = 8 * 1024 * 1024 * 1024; // 8 GiB in bytes
 
 static PART_FILE_SEQ: AtomicU64 = AtomicU64::new(0);
