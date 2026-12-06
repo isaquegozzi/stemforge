@@ -14,9 +14,10 @@ models/
 cache/
 .cache/
 
-# Frontend build artifacts (if Tauri UI is selected in M3)
+# Frontend & Tauri build artifacts
 node_modules/
 dist/
+**/src-tauri/gen/
 
 # Audio files (never commit proprietary/copyrighted or large audio assets)
 *.mp3

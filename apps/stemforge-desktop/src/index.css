@@ -1,0 +1,166 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  accent-color: #22d3ee;
+  --bg-obsidian: #0c0f18;
+  --bg-elevated: #131826;
+  --bg-recessed: #090c14;
+  --border-subtle: rgba(148, 163, 184, 0.14);
+  --accent-cyan: #22d3ee;
+  --stem-drums: #f59e0b;
+  --stem-bass: #a855f7;
+  --stem-other: #22d3ee;
+  --stem-vocals: #10b981;
+  --scrollbar-thumb: #334155;
+  --scrollbar-track: #0c0f18;
+
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  scrollbar-width: thin;
+
+  font-family:
+    "Inter",
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
+}
+
+.font-mono-tabular {
+  font-family:
+    "JetBrains Mono",
+    ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Monaco,
+    Consolas,
+    monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+* {
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  scrollbar-width: thin;
+}
+
+/* Legacy fallback for WebKit/Blink browsers without standard scrollbar-color */
+@supports not (scrollbar-color: auto) {
+  :root,
+  * {
+    scrollbar-width: auto;
+  }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 9999px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+}
+
+/* Native <dialog> scroll containment & backdrop (Modern Web Guidance) */
+dialog:modal {
+  overscroll-behavior: contain;
+  color: #f1f5f9;
+  background: #131826;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 14px;
+  padding: 0;
+  margin: auto;
+  max-width: min(92vw, 560px);
+  width: 100%;
+  box-shadow:
+    0 24px 64px rgba(0, 0, 0, 0.72),
+    0 0 0 1px rgba(34, 211, 238, 0.1);
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: rgba(5, 8, 15, 0.78);
+  backdrop-filter: blur(6px);
+}
+
+/* High-contrast keyboard focus outline */
+:focus-visible {
+  outline: 2px solid #22d3ee;
+  outline-offset: 2px;
+}
+
+/* Studio vertical fader for channel strips */
+input[type="range"].studio-fader {
+  writing-mode: vertical-lr;
+  direction: rtl;
+  width: 28px;
+  height: 100%;
+  min-height: 112px;
+  cursor: pointer;
+  background: transparent;
+}
+
+/* Studio horizontal precision slider */
+input[type="range"].studio-slider {
+  cursor: pointer;
+  height: 6px;
+}
+
+/* Fallback for older engines lacking CSS accent-color */
+@supports not (accent-color: #22d3ee) {
+  input[type="range"].studio-slider {
+    -webkit-appearance: none;
+    appearance: none;
+    background: #1e293b;
+    border-radius: 9999px;
+  }
+
+  input[type="range"].studio-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 14px;
+    height: 14px;
+    border-radius: 9999px;
+    background: var(--accent-cyan);
+    border: 2px solid #0c0f18;
+  }
+
+  progress {
+    -webkit-appearance: none;
+    appearance: none;
+    background: #1e293b;
+    border-radius: 9999px;
+    overflow: hidden;
+  }
+
+  progress::-webkit-progress-bar {
+    background: #1e293b;
+  }
+
+  progress::-webkit-progress-value {
+    background: var(--accent-cyan);
+  }
+}
+
+/* Respect reduced motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

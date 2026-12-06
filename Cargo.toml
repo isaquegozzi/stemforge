@@ -6,6 +6,7 @@ members = [
     "crates/stemforge-dsp",
     "crates/stemforge-ai",
     "crates/stemforge-chords",
+    "apps/stemforge-desktop/src-tauri",
     "spikes/m0-pipeline",
 ]
 
