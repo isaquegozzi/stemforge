@@ -1,0 +1,25 @@
+[package]
+name = "m0-pipeline"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+description = "M0 Risk Spike CLI proving symphonia + rubato + ort (HTDemucs 4-stems ONNX) + Signalsmith Stretch end-to-end."
+
+[dependencies]
+audioadapter = "5.0.0"
+audioadapter-buffers = "5.2.0"
+flacenc = "0.5.1"
+hound = "3.5.1"
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "download-binaries", "tls-native", "copy-dylibs", "api-31"] }
+rubato = "5.1.0"
+sha2 = "0.11.3"
+stemforge-stretch = { path = "../../crates/stemforge-stretch" }
+symphonia = { version = "0.6.1", default-features = false, features = ["mp3", "wav", "pcm", "flac", "ogg", "vorbis", "aac", "alac", "isomp4", "opt-simd", "all-meta"] }
+thiserror = "2.0.21"
+ureq = "3.6.0"
+
+[lints]
+workspace = true

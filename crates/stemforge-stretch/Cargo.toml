@@ -1,0 +1,23 @@
+[package]
+name = "stemforge-stretch"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Zero-allocation real-time FFI bindings to MIT-licensed Signalsmith Stretch v1.3.2 (header-only C++14, no libclang)."
+
+[features]
+default = []
+# Test-only feature that overrides C++ global operator new/delete with a thread-local
+# allocation counter so RT tests mechanically prove zero C++ heap allocations too.
+audit-cpp-allocs = []
+
+[dependencies]
+thiserror = "2.0.21"
+
+[build-dependencies]
+cc = "1.13.0"
+
+[lints]
+workspace = true

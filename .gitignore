@@ -1,0 +1,45 @@
+# Build artifacts
+/target/
+**/target/
+
+# ONNX models, partial downloads, runtime dylibs & caches (never commit binaries)
+*.onnx
+*.onnx.data
+*.ort
+*.part
+*.so
+*.dylib
+*.dll
+models/
+cache/
+.cache/
+
+# Frontend build artifacts (if Tauri UI is selected in M3)
+node_modules/
+dist/
+
+# Audio files (never commit proprietary/copyrighted or large audio assets)
+*.mp3
+*.wav
+*.flac
+*.m4a
+*.aac
+*.ogg
+*.opus
+*.aiff
+*.aif
+*.wma
+
+# Agent logs, handoffs & local scratch
+HANDOFF*.md
+*.log
+.scratch/
+tmp/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
