@@ -1431,6 +1431,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "stemforge-chords"
+version = "0.1.0"
+dependencies = [
+ "realfft",
+ "serde",
+ "stemforge-core",
+]
+
+[[package]]
 name = "stemforge-core"
 version = "0.1.0"
 dependencies = [

@@ -5,6 +5,7 @@ members = [
     "crates/stemforge-stretch",
     "crates/stemforge-dsp",
     "crates/stemforge-ai",
+    "crates/stemforge-chords",
     "spikes/m0-pipeline",
 ]
 

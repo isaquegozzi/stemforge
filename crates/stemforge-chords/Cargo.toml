@@ -1,0 +1,19 @@
+[package]
+name = "stemforge-chords"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Stem-aware beat grid, harmonic chromagram, bass F0 inversion detector, and Viterbi chord analyzer for StemForge."
+
+[dependencies]
+realfft = "3.5.1"
+serde = { version = "1.0", features = ["derive"] }
+stemforge-core = { path = "../stemforge-core" }
+
+[dev-dependencies]
+stemforge-core = { path = "../stemforge-core", features = ["test-utils"] }
+
+[lints]
+workspace = true
