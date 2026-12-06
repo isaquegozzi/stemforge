@@ -1,0 +1,20 @@
+[package]
+name = "stemforge-ai"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "HTDemucs 4-stem ONNX inference engine and first-run SHA-256 model store via ort."
+
+[dependencies]
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "download-binaries", "tls-native", "copy-dylibs", "api-31"] }
+sha2 = "0.11.3"
+stemforge-core = { path = "../stemforge-core" }
+ureq = "3.6.0"
+
+[dev-dependencies]
+stemforge-core = { path = "../stemforge-core", features = ["test-utils"] }
+
+[lints]
+workspace = true

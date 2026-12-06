@@ -1,0 +1,20 @@
+[package]
+name = "stemforge-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Core domain types, frozen crate boundary traits, and deterministic synthetic audio test fixtures for StemForge."
+
+[features]
+default = []
+# Exposes deterministic synthetic signal generators for downstream crate integration tests.
+test-utils = []
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+thiserror = "2.0.21"
+
+[lints]
+workspace = true

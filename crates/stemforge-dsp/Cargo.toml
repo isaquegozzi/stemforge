@@ -1,0 +1,27 @@
+[package]
+name = "stemforge-dsp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Lock-free real-time 4-stem audio engine, decoder, resampler, metronome, and WAV/FLAC exporter."
+
+[dependencies]
+audioadapter = "5.0.0"
+audioadapter-buffers = "5.2.0"
+cpal = "0.18.2"
+flacenc = "0.5.1"
+hound = "3.5.1"
+rtrb = "0.3.6"
+rubato = "5.1.0"
+stemforge-core = { path = "../stemforge-core" }
+stemforge-stretch = { path = "../stemforge-stretch" }
+symphonia = { version = "0.6.1", default-features = false, features = ["mp3", "wav", "pcm", "flac", "ogg", "vorbis", "aac", "alac", "isomp4", "opt-simd", "all-meta"] }
+
+[dev-dependencies]
+stemforge-core = { path = "../stemforge-core", features = ["test-utils"] }
+stemforge-stretch = { path = "../stemforge-stretch", features = ["audit-cpp-allocs"] }
+
+[lints]
+workspace = true

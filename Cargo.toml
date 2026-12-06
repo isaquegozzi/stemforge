@@ -1,7 +1,10 @@
 [workspace]
 resolver = "3"
 members = [
+    "crates/stemforge-core",
     "crates/stemforge-stretch",
+    "crates/stemforge-dsp",
+    "crates/stemforge-ai",
     "spikes/m0-pipeline",
 ]
 
